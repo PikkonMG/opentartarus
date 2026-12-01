@@ -87,7 +87,10 @@ const POSITION_THUMBSTICK: &str = "thumbstick";
 const POSITION_THUMB_PAD: &str = "thumb pad";
 const POSITION_ANALOG: &str = "analog stick";
 const POSITION_WHEEL: &str = "wheel";
-const POSITION_WHEEL_COLUMN: &str = "wheel column";
+/// The mode button sits above the thumb pad on the V2, and above the stick
+/// on the Pro, which is where the pad layout draws it.
+const POSITION_ABOVE_THUMB_PAD: &str = "above the thumb pad";
+const POSITION_ABOVE_THUMBSTICK: &str = "above the thumbstick";
 
 /// Keycap labels for the profile-switch actions. Short, because a cap is
 /// narrow; the inspector spells out which profile.
@@ -174,8 +177,13 @@ pub fn key_position_text_for(model: Option<DeviceModel>, id: KeyId) -> String {
             return String::from(POSITION_THUMBSTICK);
         }
     }
-    if model == Some(DeviceModel::Pro) && id.is_cardinal_thumb() {
-        return String::from(POSITION_THUMBSTICK);
+    if model == Some(DeviceModel::Pro) {
+        if id.is_cardinal_thumb() {
+            return String::from(POSITION_THUMBSTICK);
+        }
+        if id == KeyId::Mode {
+            return String::from(POSITION_ABOVE_THUMBSTICK);
+        }
     }
     key_position_text(id)
 }
@@ -217,7 +225,7 @@ pub fn key_position_text(id: KeyId) -> String {
     }
     match id {
         KeyId::WheelUp | KeyId::WheelDown | KeyId::WheelClick => String::from(POSITION_WHEEL),
-        KeyId::Mode => String::from(POSITION_WHEEL_COLUMN),
+        KeyId::Mode => String::from(POSITION_ABOVE_THUMB_PAD),
         KeyId::AnalogUp | KeyId::AnalogDown | KeyId::AnalogLeft | KeyId::AnalogRight => {
             String::from(POSITION_ANALOG)
         }
@@ -641,7 +649,11 @@ mod tests {
         assert_eq!(key_display_name(KeyId::WheelClick), "Wheel click");
         assert_eq!(key_display_name(KeyId::Mode), "Mode");
         assert_eq!(key_position_text(KeyId::WheelUp), "wheel");
-        assert_eq!(key_position_text(KeyId::Mode), "wheel column");
+        assert_eq!(key_position_text(KeyId::Mode), "above the thumb pad");
+        assert_eq!(
+            key_position_text_for(Some(DeviceModel::Pro), KeyId::Mode),
+            "above the thumbstick"
+        );
     }
 
     #[test]
