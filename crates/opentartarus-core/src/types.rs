@@ -371,11 +371,37 @@ pub enum KeyToken {
     VolumeDown,
     Mute,
     /// The modifier keys as keys in their own right: held for sprint,
-    /// crouch or walk in most games. Serialised as `leftshift`, `leftctrl`
-    /// and `leftalt`.
+    /// crouch or walk in most games, and told apart left from right because
+    /// many games bind the two sides to different actions. Serialised as
+    /// `leftshift`, `leftctrl`, `leftalt`, `leftmeta`, `rightshift`,
+    /// `rightctrl`, `rightalt` and `rightmeta`.
     LeftShift,
     LeftCtrl,
     LeftAlt,
+    LeftMeta,
+    RightShift,
+    RightCtrl,
+    RightAlt,
+    RightMeta,
+}
+
+impl KeyToken {
+    /// The modifier this key is, when it is one of the eight modifier keys.
+    /// A press of such a key arrives with its own modifier already held, so
+    /// the recorder reads this to drop that modifier and keep the bare key.
+    pub fn as_modifier(self) -> Option<Modifier> {
+        match self {
+            Self::LeftShift => Some(Modifier::Shift),
+            Self::LeftCtrl => Some(Modifier::Ctrl),
+            Self::LeftAlt => Some(Modifier::Alt),
+            Self::LeftMeta => Some(Modifier::Super),
+            Self::RightShift => Some(Modifier::ShiftR),
+            Self::RightCtrl => Some(Modifier::CtrlR),
+            Self::RightAlt => Some(Modifier::AltR),
+            Self::RightMeta => Some(Modifier::SuperR),
+            _ => None,
+        }
+    }
 }
 
 /// Every key the remapper can send, in the order the enum declares them.
@@ -483,6 +509,11 @@ pub const ALL_KEY_TOKENS: &[KeyToken] = &[
     KeyToken::LeftShift,
     KeyToken::LeftCtrl,
     KeyToken::LeftAlt,
+    KeyToken::LeftMeta,
+    KeyToken::RightShift,
+    KeyToken::RightCtrl,
+    KeyToken::RightAlt,
+    KeyToken::RightMeta,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,6 +527,20 @@ pub enum Modifier {
     ShiftR,
     AltR,
     SuperR,
+}
+
+impl Modifier {
+    /// Which of the four modifiers this is, with the side dropped. A window
+    /// reports only that Ctrl is held, never which Ctrl, so comparing by this
+    /// tells the two sides of one modifier apart from a different modifier.
+    pub fn kind(self) -> Modifier {
+        match self {
+            Self::Ctrl | Self::CtrlR => Self::Ctrl,
+            Self::Shift | Self::ShiftR => Self::Shift,
+            Self::Alt | Self::AltR => Self::Alt,
+            Self::Super | Self::SuperR => Self::Super,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

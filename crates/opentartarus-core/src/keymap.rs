@@ -394,6 +394,11 @@ pub fn token_to_evdev(token: KeyToken) -> u16 {
         KeyToken::LeftShift => KEY_LEFTSHIFT,
         KeyToken::LeftCtrl => KEY_LEFTCTRL,
         KeyToken::LeftAlt => KEY_LEFTALT,
+        KeyToken::LeftMeta => KEY_LEFTMETA,
+        KeyToken::RightShift => KEY_RIGHTSHIFT,
+        KeyToken::RightCtrl => KEY_RIGHTCTRL,
+        KeyToken::RightAlt => KEY_RIGHTALT,
+        KeyToken::RightMeta => KEY_RIGHTMETA,
     }
 }
 
@@ -628,19 +633,43 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_modifier_key_sends_the_same_code_the_modifier_does() {
-        use crate::types::Modifier;
-        assert_eq!(
-            token_to_evdev(KeyToken::LeftShift),
-            modifier_to_evdev(Modifier::Shift)
-        );
-        assert_eq!(
-            token_to_evdev(KeyToken::LeftCtrl),
-            modifier_to_evdev(Modifier::Ctrl)
-        );
-        assert_eq!(
-            token_to_evdev(KeyToken::LeftAlt),
-            modifier_to_evdev(Modifier::Alt)
-        );
+    fn every_bare_modifier_key_sends_the_same_code_its_modifier_does() {
+        use crate::types::ALL_KEY_TOKENS;
+        for token in ALL_KEY_TOKENS {
+            let Some(modifier) = token.as_modifier() else {
+                continue;
+            };
+            assert_eq!(
+                token_to_evdev(*token),
+                modifier_to_evdev(modifier),
+                "{token:?} and {modifier:?} must send one code"
+            );
+        }
+    }
+
+    #[test]
+    fn all_eight_modifier_keys_send_their_own_linux_code() {
+        for (token, code) in [
+            (KeyToken::LeftShift, KEY_LEFTSHIFT),
+            (KeyToken::LeftCtrl, KEY_LEFTCTRL),
+            (KeyToken::LeftAlt, KEY_LEFTALT),
+            (KeyToken::LeftMeta, KEY_LEFTMETA),
+            (KeyToken::RightShift, KEY_RIGHTSHIFT),
+            (KeyToken::RightCtrl, KEY_RIGHTCTRL),
+            (KeyToken::RightAlt, KEY_RIGHTALT),
+            (KeyToken::RightMeta, KEY_RIGHTMETA),
+        ] {
+            assert_eq!(token_to_evdev(token), code, "{token:?}");
+        }
+    }
+
+    #[test]
+    fn no_two_keys_send_the_same_code() {
+        use crate::types::ALL_KEY_TOKENS;
+        let mut codes: Vec<u16> = ALL_KEY_TOKENS.iter().map(|t| token_to_evdev(*t)).collect();
+        let total = codes.len();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), total, "two keys share a Linux code");
     }
 }

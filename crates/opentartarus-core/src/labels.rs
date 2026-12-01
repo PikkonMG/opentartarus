@@ -378,6 +378,11 @@ fn token_label(key: KeyToken) -> String {
         KeyToken::LeftShift => String::from("Shift"),
         KeyToken::LeftCtrl => String::from("Ctrl"),
         KeyToken::LeftAlt => String::from("Alt"),
+        KeyToken::LeftMeta => String::from("Super"),
+        KeyToken::RightShift => String::from("ShiftR"),
+        KeyToken::RightCtrl => String::from("CtrlR"),
+        KeyToken::RightAlt => String::from("AltR"),
+        KeyToken::RightMeta => String::from("SuperR"),
     }
 }
 
@@ -471,6 +476,11 @@ mod tests {
             (KeyToken::LeftShift, "Shift"),
             (KeyToken::LeftCtrl, "Ctrl"),
             (KeyToken::LeftAlt, "Alt"),
+            (KeyToken::LeftMeta, "Super"),
+            (KeyToken::RightShift, "ShiftR"),
+            (KeyToken::RightCtrl, "CtrlR"),
+            (KeyToken::RightAlt, "AltR"),
+            (KeyToken::RightMeta, "SuperR"),
         ] {
             assert_eq!(
                 bind_label(Some(&Action::Key {
@@ -480,6 +490,27 @@ mod tests {
                 label
             );
         }
+    }
+
+    #[test]
+    fn every_modifier_key_has_a_label_and_the_sides_read_apart() {
+        let mut labels = Vec::new();
+        for token in ALL_KEY_TOKENS {
+            if token.as_modifier().is_none() {
+                continue;
+            }
+            let label = bind_label(Some(&Action::Key {
+                key: *token,
+                modifiers: vec![],
+            }));
+            assert!(!label.is_empty(), "{token:?} has no label");
+            labels.push(label);
+        }
+        assert_eq!(labels.len(), 8, "all eight modifier keys must be labelled");
+        let total = labels.len();
+        labels.sort();
+        labels.dedup();
+        assert_eq!(labels.len(), total, "left and right must read apart");
     }
 
     #[test]
@@ -534,8 +565,9 @@ mod tests {
             );
             seen.push((label, name));
         }
-        // Only the three bare modifiers share a label with a modifier of the
-        // same name, which is what the chips are meant to read like.
+        // A bare modifier shares its label with the modifier of the same
+        // name, which is what the chips are meant to read like. No two keys
+        // may share one.
         let mut labels: Vec<&str> = seen.iter().map(|(label, _)| label.as_str()).collect();
         labels.sort_unstable();
         labels.dedup();

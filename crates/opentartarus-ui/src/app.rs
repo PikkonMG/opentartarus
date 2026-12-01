@@ -1473,12 +1473,40 @@ fn map_key_token(key: &Key, physical: Physical) -> Option<KeyToken> {
         Key::Named(Named::AudioVolumeUp) => Some(KeyToken::VolumeUp),
         Key::Named(Named::AudioVolumeDown) => Some(KeyToken::VolumeDown),
         Key::Named(Named::AudioVolumeMute) => Some(KeyToken::Mute),
-        Key::Named(Named::Shift)
-        | Key::Named(Named::Control)
-        | Key::Named(Named::Alt)
-        | Key::Named(Named::Super)
-        | Key::Named(Named::Meta) => None,
+        // A modifier key pressed on its own. Without these arms the recorder
+        // saw `None` and dropped the press, so Left Ctrl and Left Alt could
+        // not be assigned at all. The logical key says which modifier it is
+        // but not which side, so the physical key picks the side.
+        Key::Named(Named::Shift) => {
+            Some(side_of(physical, KeyToken::RightShift, KeyToken::LeftShift))
+        }
+        Key::Named(Named::Control) => {
+            Some(side_of(physical, KeyToken::RightCtrl, KeyToken::LeftCtrl))
+        }
+        Key::Named(Named::Alt) => Some(side_of(physical, KeyToken::RightAlt, KeyToken::LeftAlt)),
+        // Winit names the Super key `Super` on some platforms and `Meta` on
+        // others, so both reach this arm.
+        Key::Named(Named::Super) | Key::Named(Named::Meta) => {
+            Some(side_of(physical, KeyToken::RightMeta, KeyToken::LeftMeta))
+        }
         _ => None,
+    }
+}
+
+/// Which side of the keyboard a modifier key press came from. A window that
+/// reports no physical key leaves the side unknown, and the left key is the
+/// one nearly every keyboard has, so it is the answer then.
+fn side_of(physical: Physical, right: KeyToken, left: KeyToken) -> KeyToken {
+    if matches!(
+        physical,
+        Physical::Code(Code::ShiftRight)
+            | Physical::Code(Code::ControlRight)
+            | Physical::Code(Code::AltRight)
+            | Physical::Code(Code::SuperRight)
+    ) {
+        right
+    } else {
+        left
     }
 }
 
@@ -1620,6 +1648,100 @@ mod tests {
         assert_eq!(outgoing.method, Method::SubmitRecord);
         assert_eq!(outgoing.params["key"], "capslock");
         assert!(!app.recording);
+    }
+
+    #[test]
+    fn a_modifier_key_maps_to_the_side_the_physical_key_names() {
+        for (named, code, token) in [
+            (Named::Shift, Code::ShiftLeft, KeyToken::LeftShift),
+            (Named::Shift, Code::ShiftRight, KeyToken::RightShift),
+            (Named::Control, Code::ControlLeft, KeyToken::LeftCtrl),
+            (Named::Control, Code::ControlRight, KeyToken::RightCtrl),
+            (Named::Alt, Code::AltLeft, KeyToken::LeftAlt),
+            (Named::Alt, Code::AltRight, KeyToken::RightAlt),
+            (Named::Super, Code::SuperLeft, KeyToken::LeftMeta),
+            (Named::Super, Code::SuperRight, KeyToken::RightMeta),
+            (Named::Meta, Code::SuperLeft, KeyToken::LeftMeta),
+            (Named::Meta, Code::SuperRight, KeyToken::RightMeta),
+        ] {
+            assert_eq!(
+                map_key_token(&Key::Named(named), Physical::Code(code)),
+                Some(token),
+                "{named:?} on {code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_modifier_key_with_no_physical_key_falls_back_to_the_left_one() {
+        for (named, token) in [
+            (Named::Shift, KeyToken::LeftShift),
+            (Named::Control, KeyToken::LeftCtrl),
+            (Named::Alt, KeyToken::LeftAlt),
+            (Named::Super, KeyToken::LeftMeta),
+        ] {
+            assert_eq!(
+                map_key_token(
+                    &Key::Named(named),
+                    Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified)
+                ),
+                Some(token),
+                "{named:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recording_left_ctrl_on_its_own_submits_the_bare_leftctrl_token() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = running_app();
+        app.ipc_tx = Some(tx);
+        app.recording = true;
+        // The press arrives with Ctrl already held, because the key being
+        // pressed is Ctrl. The binding must still be the bare key.
+        let _ = app.update(Message::ComboKey {
+            key: Key::Named(Named::Control),
+            physical: Physical::Code(Code::ControlLeft),
+            modifiers: keyboard::Modifiers::CTRL,
+        });
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.method, Method::SubmitRecord);
+        assert_eq!(outgoing.params["key"], "leftctrl");
+        assert_eq!(outgoing.params["modifiers"], json!([]));
+        assert!(!app.recording);
+    }
+
+    #[test]
+    fn recording_right_alt_on_its_own_submits_the_bare_rightalt_token() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = running_app();
+        app.ipc_tx = Some(tx);
+        app.recording = true;
+        let _ = app.update(Message::ComboKey {
+            key: Key::Named(Named::Alt),
+            physical: Physical::Code(Code::AltRight),
+            modifiers: keyboard::Modifiers::ALT,
+        });
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.method, Method::SubmitRecord);
+        assert_eq!(outgoing.params["key"], "rightalt");
+        assert_eq!(outgoing.params["modifiers"], json!([]));
+    }
+
+    #[test]
+    fn recording_a_combo_still_keeps_its_modifier() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = running_app();
+        app.ipc_tx = Some(tx);
+        app.recording = true;
+        let _ = app.update(Message::ComboKey {
+            key: Key::Character("c".into()),
+            physical: Physical::Code(Code::KeyC),
+            modifiers: keyboard::Modifiers::CTRL,
+        });
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.params["key"], "c");
+        assert_eq!(outgoing.params["modifiers"], json!(["ctrl"]));
     }
 
     #[test]

@@ -61,14 +61,23 @@ pub const MOUSE_TARGETS: [(&str, MouseTarget); 7] = [
 /// iced 0.13 has no flow layout, so the chips wrap in two fixed rows.
 const MOUSE_ROW_ONE: usize = 4;
 
-/// Keys the combo box cannot type, because pressing one on its own is a
-/// modifier there: offered as chips instead. Sprint, crouch and walk live
-/// on these in most games.
-pub const HELD_KEYS: [(&str, KeyToken); 3] = [
+/// The eight modifier keys, offered as chips so a binding can be picked with
+/// one click instead of a recording. Sprint, crouch and walk live on these in
+/// most games, and many games bind the left and the right key apart.
+pub const HELD_KEYS: [(&str, KeyToken); 8] = [
     (theme::HELD_SHIFT, KeyToken::LeftShift),
     (theme::HELD_CTRL, KeyToken::LeftCtrl),
     (theme::HELD_ALT, KeyToken::LeftAlt),
+    (theme::HELD_SUPER, KeyToken::LeftMeta),
+    (theme::HELD_SHIFT_RIGHT, KeyToken::RightShift),
+    (theme::HELD_CTRL_RIGHT, KeyToken::RightCtrl),
+    (theme::HELD_ALT_RIGHT, KeyToken::RightAlt),
+    (theme::HELD_SUPER_RIGHT, KeyToken::RightMeta),
 ];
+
+/// iced 0.13 has no flow layout, so the held-key chips wrap in two fixed
+/// rows: the four left-hand keys, then the four right-hand ones.
+const HELD_ROW_ONE: usize = 4;
 
 /// What the big readout shows, and whether the hold-repeat toggle is live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -274,11 +283,16 @@ fn mouse_chips<'a>() -> Element<'a, Message> {
 }
 
 fn held_key_chips<'a>() -> Element<'a, Message> {
-    let mut line = row![].spacing(theme::SPACE_XS);
-    for (label, key) in HELD_KEYS {
-        line = line.push(chip(label, Message::KeyPick(key)));
+    let mut first = row![].spacing(theme::SPACE_XS);
+    let mut second = row![].spacing(theme::SPACE_XS);
+    for (index, (label, key)) in HELD_KEYS.into_iter().enumerate() {
+        if index < HELD_ROW_ONE {
+            first = first.push(chip(label, Message::KeyPick(key)));
+        } else {
+            second = second.push(chip(label, Message::KeyPick(key)));
+        }
     }
-    column![section_label(theme::LABEL_HELD_KEYS), line]
+    column![section_label(theme::LABEL_HELD_KEYS), first, second]
         .spacing(theme::SPACE_SM)
         .into()
 }
@@ -537,16 +551,54 @@ mod tests {
     }
 
     #[test]
-    fn the_held_key_chips_are_the_three_bare_modifiers_with_distinct_labels() {
+    fn the_held_key_chips_are_all_eight_modifier_keys_with_distinct_labels() {
         let keys: Vec<KeyToken> = HELD_KEYS.iter().map(|(_, key)| *key).collect();
         assert_eq!(
             keys,
-            vec![KeyToken::LeftShift, KeyToken::LeftCtrl, KeyToken::LeftAlt]
+            vec![
+                KeyToken::LeftShift,
+                KeyToken::LeftCtrl,
+                KeyToken::LeftAlt,
+                KeyToken::LeftMeta,
+                KeyToken::RightShift,
+                KeyToken::RightCtrl,
+                KeyToken::RightAlt,
+                KeyToken::RightMeta,
+            ]
         );
         let mut labels: Vec<&str> = HELD_KEYS.iter().map(|(label, _)| *label).collect();
         labels.sort_unstable();
         labels.dedup();
         assert_eq!(labels.len(), HELD_KEYS.len());
+    }
+
+    #[test]
+    fn every_modifier_key_the_profile_accepts_has_a_chip() {
+        use opentartarus_core::types::ALL_KEY_TOKENS;
+        for token in ALL_KEY_TOKENS {
+            if token.as_modifier().is_none() {
+                continue;
+            }
+            assert!(
+                HELD_KEYS.iter().any(|(_, key)| key == token),
+                "{token:?} has no chip to pick it with"
+            );
+        }
+    }
+
+    #[test]
+    fn the_chips_split_evenly_into_the_left_and_the_right_hand_keys() {
+        assert_eq!(HELD_ROW_ONE * 2, HELD_KEYS.len());
+        for (index, (_, key)) in HELD_KEYS.iter().enumerate() {
+            let right = matches!(
+                key,
+                KeyToken::RightShift
+                    | KeyToken::RightCtrl
+                    | KeyToken::RightAlt
+                    | KeyToken::RightMeta
+            );
+            assert_eq!(index >= HELD_ROW_ONE, right, "{key:?} is in the wrong row");
+        }
     }
 
     #[test]

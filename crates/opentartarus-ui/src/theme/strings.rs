@@ -83,6 +83,11 @@ pub const STICK_ANALOG_HINT: &str = "Games see a controller stick. Bound directi
 pub const HELD_SHIFT: &str = "Shift";
 pub const HELD_CTRL: &str = "Ctrl";
 pub const HELD_ALT: &str = "Alt";
+pub const HELD_SUPER: &str = "Super";
+pub const HELD_SHIFT_RIGHT: &str = "Shift R";
+pub const HELD_CTRL_RIGHT: &str = "Ctrl R";
+pub const HELD_ALT_RIGHT: &str = "Alt R";
+pub const HELD_SUPER_RIGHT: &str = "Super R";
 pub const AUTOMATION_WARNING: &str = "Many games ban more than one action per key press. Check the game's rules before using this in play.";
 
 /// The release notice. It names the new version and leaves the reader in
