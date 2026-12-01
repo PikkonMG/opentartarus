@@ -6,7 +6,9 @@ pub const BANNER_NO_DEVICE: &str = "No Tartarus found. Unplug it, wait a second,
 pub const BANNER_UNPLUG_AFTER_FIX: &str = "Unplug the Tartarus, wait a second, plug it back in.";
 pub const BANNER_SIGN_OUT: &str = "Sign out and sign back in, then open OpenTartarus again.";
 pub const BUTTON_FIX_PERMISSIONS: &str = "Fix permissions";
-pub const BUTTON_REVERT: &str = "Revert to shipped";
+/// "Shipped" is the app's word, not the reader's. The button puts the
+/// profile back the way the app wrote it, so it says that.
+pub const BUTTON_REVERT: &str = "Reset to original";
 pub const BUTTON_RENAME_PROFILE: &str = "Rename";
 pub const BUTTON_CANCEL_RENAME_PROFILE: &str = "\u{00d7}";
 pub const RENAME_PROFILE_PLACEHOLDER: &str = "Profile name";

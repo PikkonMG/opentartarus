@@ -40,13 +40,13 @@ The other twelve are built from each game's default PC bindings: Counter-Strike 
 
 The Tartarus V2 Pro's face is shaped differently, so every profile has a second layout made for it, and the window shows that one when a V2 Pro is plugged in. The busiest actions sit on the rest row and the rows just above and below it, so a small hand reaches them without moving. The top row and the far right column hold only menus and maps. Games that move with WASD put movement on the stick, and pressing the stick does something you want while moving, such as crouch, sprint or dodge. Editing a key on a V2 Pro changes only the V2 Pro layout.
 
-You can make your own profiles. "+ New profile" at the bottom of the list copies whatever is selected under a new name. Custom profiles get a delete button. Shipped profiles cannot be deleted, but any edit to one can be undone with "Revert to shipped".
+You can make your own profiles. "+ New profile" at the bottom of the list copies whatever is selected under a new name. Custom profiles get a delete button. Shipped profiles cannot be deleted, but any edit to one can be undone with "Reset to original".
 
-Any profile can be renamed, shipped ones included: select it and press "Rename". Enter saves the name and Escape drops it. Renaming a shipped profile counts as an edit, so that copy stops following the app and "Revert to shipped" puts its own name back with the rest of it.
+Any profile can be renamed, shipped ones included: select it and press "Rename". Enter saves the name and Escape drops it. Renaming a shipped profile counts as an edit, so that copy stops following the app and "Reset to original" puts its own name back with the rest of it.
 
 The tray menu lists every profile under "Profiles", your own as well as the shipped ones, under the names you gave them.
 
-The first time you apply a shipped profile the app copies it into `~/.config/opentartarus/profiles/`. Edits go to that copy. A copy you have never edited follows the app: when a new version ships a better layout for that game, your copy is replaced with it. The moment you change one key, the copy becomes yours and the app stops touching it. "Revert to shipped" throws your changes away and puts it back under the app's care.
+The first time you apply a shipped profile the app copies it into `~/.config/opentartarus/profiles/`. Edits go to that copy. A copy you have never edited follows the app: when a new version ships a better layout for that game, your copy is replaced with it. The moment you change one key, the copy becomes yours and the app stops touching it. "Reset to original" throws your changes away and puts it back under the app's care.
 
 ## Tartarus V2
 

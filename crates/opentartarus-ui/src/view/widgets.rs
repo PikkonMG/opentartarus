@@ -163,6 +163,24 @@ pub fn primary_button(_theme: &Theme, status: button::Status) -> button::Style {
     style
 }
 
+/// The record control. Red, because that is what a record button is, and
+/// filled, because it is the one action the panel is built around.
+pub fn record_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = keycap(
+        theme::COLOR_RECORD,
+        theme::COLOR_RECORD_HOVER,
+        Color::WHITE,
+        theme::RADIUS_CONTROL,
+        status,
+    );
+    // It keeps its red when pressed, or it would look disabled at the moment
+    // it is used. The primary button does the same with its accent.
+    if matches!(status, button::Status::Pressed) {
+        style.background = Some(Background::Color(theme::COLOR_RECORD_PRESSED));
+    }
+    style
+}
+
 /// A normal secondary control.
 pub fn quiet_button(_theme: &Theme, status: button::Status) -> button::Style {
     keycap(
@@ -589,12 +607,31 @@ mod tests {
             row_button,
             danger_text_button,
             accent_text_button,
+            record_button,
         ] {
             assert_ne!(
                 style(&theme, button::Status::Active).background,
                 Some(Background::Color(theme::COLOR_ACCENT))
             );
         }
+    }
+
+    #[test]
+    fn the_record_button_is_filled_red_and_stays_red_while_pressed() {
+        let theme = theme::theme();
+        assert_eq!(
+            record_button(&theme, button::Status::Active).background,
+            Some(Background::Color(theme::COLOR_RECORD))
+        );
+        assert_eq!(
+            record_button(&theme, button::Status::Pressed).background,
+            Some(Background::Color(theme::COLOR_RECORD_PRESSED))
+        );
+        // Red on its own is not enough: the text has to stay readable on it.
+        assert_eq!(
+            record_button(&theme, button::Status::Active).text_color,
+            Color::WHITE
+        );
     }
 
     #[test]

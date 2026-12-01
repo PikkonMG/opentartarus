@@ -2,7 +2,7 @@ use crate::app::{App, Message, ProfileRow, StickChoice};
 use crate::keys::COMBO_INPUT_ID;
 use crate::theme;
 use crate::view::widgets::{
-    chip, danger_text_button, menu_style, pick_list_style, primary_button, quiet_button,
+    chip, danger_text_button, menu_style, pick_list_style, quiet_button, record_button,
     section_label, surface_container,
 };
 use iced::widget::{
@@ -432,7 +432,7 @@ pub fn inspector(app: &App) -> Element<'_, Message> {
                     .width(Length::Fill)
                     .padding(theme::SPACE_SM)
                     .on_press(record_message)
-                    .style(primary_button),
+                    .style(record_button),
                 text_input(theme::COMBO_PLACEHOLDER, &app.combo_text)
                     .id(iced::widget::text_input::Id::new(COMBO_INPUT_ID))
                     .size(theme::TEXT_BODY)
