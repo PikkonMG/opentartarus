@@ -2,17 +2,19 @@ OpenTartarus is a Linux app for the Razer Tartarus V2, Tartarus Pro and Tartarus
 
 This is a test build. It works with a Tartarus V2 and a Tartarus V2 Pro on Wayland, and a contributor reports it working with a Tartarus Pro. It has not been through many distros. If something does not work, please say so, and say which pad and which distro you have. CONTRIBUTING.md lists the rest of what helps.
 
-## What changed in 0.2.3
+## What changed in 0.2.4
 
-The Tartarus V2 keeps its remaps in driver mode and in normal device mode, so it no longer depends on OpenRazer to hold the pad in driver mode. Remaps also work on a V2 with no OpenRazer installed.
+A key can send any of the eight modifier keys: left and right Shift, Ctrl, Alt and Super. Before, only the three left-hand ones were there.
 
-A key you are holding when the profile changes comes back up as the key it went down as, and unplugging the pad lets go of every key.
+Press a modifier on its own while the app records, and the app keeps it. It used to drop the press and wait for a different key.
 
-The daemon starts on the profile you left it on, including one you made yourself. It also shuts down cleanly when your session's service manager stops it.
+The inspector has a new row of eight "Combination modifiers" toggles. Each one adds that modifier to the key the button already sends. The toggles are also how you pick a side, because the window is told that Ctrl is held and is never told which Ctrl.
 
-A profile file the app cannot read is skipped, and the other profiles still show in the list. The file stays where it is.
+The three wheel keys show their binding in the pad picture, and the mode button sits above the thumb pad, where it sits on the device.
 
-Thanks to colincci for the report and the diagnosis (#9).
+"Record a key" is red now. "Revert to shipped" reads "Reset to original".
+
+Thanks to colincci for the three reports (#10, #11, #12) and for building and testing the fix.
 
 ## What it does
 
