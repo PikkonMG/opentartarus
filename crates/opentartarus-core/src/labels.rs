@@ -87,7 +87,10 @@ const POSITION_THUMBSTICK: &str = "thumbstick";
 const POSITION_THUMB_PAD: &str = "thumb pad";
 const POSITION_ANALOG: &str = "analog stick";
 const POSITION_WHEEL: &str = "wheel";
-const POSITION_WHEEL_COLUMN: &str = "wheel column";
+/// The mode button sits above the thumb pad on the V2, and above the stick
+/// on the Pro, which is where the pad layout draws it.
+const POSITION_ABOVE_THUMB_PAD: &str = "above the thumb pad";
+const POSITION_ABOVE_THUMBSTICK: &str = "above the thumbstick";
 
 /// Keycap labels for the profile-switch actions. Short, because a cap is
 /// narrow; the inspector spells out which profile.
@@ -174,8 +177,13 @@ pub fn key_position_text_for(model: Option<DeviceModel>, id: KeyId) -> String {
             return String::from(POSITION_THUMBSTICK);
         }
     }
-    if model == Some(DeviceModel::Pro) && id.is_cardinal_thumb() {
-        return String::from(POSITION_THUMBSTICK);
+    if model == Some(DeviceModel::Pro) {
+        if id.is_cardinal_thumb() {
+            return String::from(POSITION_THUMBSTICK);
+        }
+        if id == KeyId::Mode {
+            return String::from(POSITION_ABOVE_THUMBSTICK);
+        }
     }
     key_position_text(id)
 }
@@ -217,7 +225,7 @@ pub fn key_position_text(id: KeyId) -> String {
     }
     match id {
         KeyId::WheelUp | KeyId::WheelDown | KeyId::WheelClick => String::from(POSITION_WHEEL),
-        KeyId::Mode => String::from(POSITION_WHEEL_COLUMN),
+        KeyId::Mode => String::from(POSITION_ABOVE_THUMB_PAD),
         KeyId::AnalogUp | KeyId::AnalogDown | KeyId::AnalogLeft | KeyId::AnalogRight => {
             String::from(POSITION_ANALOG)
         }
@@ -378,6 +386,11 @@ fn token_label(key: KeyToken) -> String {
         KeyToken::LeftShift => String::from("Shift"),
         KeyToken::LeftCtrl => String::from("Ctrl"),
         KeyToken::LeftAlt => String::from("Alt"),
+        KeyToken::LeftMeta => String::from("Super"),
+        KeyToken::RightShift => String::from("ShiftR"),
+        KeyToken::RightCtrl => String::from("CtrlR"),
+        KeyToken::RightAlt => String::from("AltR"),
+        KeyToken::RightMeta => String::from("SuperR"),
     }
 }
 
@@ -471,6 +484,11 @@ mod tests {
             (KeyToken::LeftShift, "Shift"),
             (KeyToken::LeftCtrl, "Ctrl"),
             (KeyToken::LeftAlt, "Alt"),
+            (KeyToken::LeftMeta, "Super"),
+            (KeyToken::RightShift, "ShiftR"),
+            (KeyToken::RightCtrl, "CtrlR"),
+            (KeyToken::RightAlt, "AltR"),
+            (KeyToken::RightMeta, "SuperR"),
         ] {
             assert_eq!(
                 bind_label(Some(&Action::Key {
@@ -480,6 +498,27 @@ mod tests {
                 label
             );
         }
+    }
+
+    #[test]
+    fn every_modifier_key_has_a_label_and_the_sides_read_apart() {
+        let mut labels = Vec::new();
+        for token in ALL_KEY_TOKENS {
+            if token.as_modifier().is_none() {
+                continue;
+            }
+            let label = bind_label(Some(&Action::Key {
+                key: *token,
+                modifiers: vec![],
+            }));
+            assert!(!label.is_empty(), "{token:?} has no label");
+            labels.push(label);
+        }
+        assert_eq!(labels.len(), 8, "all eight modifier keys must be labelled");
+        let total = labels.len();
+        labels.sort();
+        labels.dedup();
+        assert_eq!(labels.len(), total, "left and right must read apart");
     }
 
     #[test]
@@ -534,8 +573,9 @@ mod tests {
             );
             seen.push((label, name));
         }
-        // Only the three bare modifiers share a label with a modifier of the
-        // same name, which is what the chips are meant to read like.
+        // A bare modifier shares its label with the modifier of the same
+        // name, which is what the chips are meant to read like. No two keys
+        // may share one.
         let mut labels: Vec<&str> = seen.iter().map(|(label, _)| label.as_str()).collect();
         labels.sort_unstable();
         labels.dedup();
@@ -609,7 +649,11 @@ mod tests {
         assert_eq!(key_display_name(KeyId::WheelClick), "Wheel click");
         assert_eq!(key_display_name(KeyId::Mode), "Mode");
         assert_eq!(key_position_text(KeyId::WheelUp), "wheel");
-        assert_eq!(key_position_text(KeyId::Mode), "wheel column");
+        assert_eq!(key_position_text(KeyId::Mode), "above the thumb pad");
+        assert_eq!(
+            key_position_text_for(Some(DeviceModel::Pro), KeyId::Mode),
+            "above the thumbstick"
+        );
     }
 
     #[test]
