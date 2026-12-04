@@ -118,6 +118,9 @@ pub enum Message {
     /// Binds the selected key to one key that the combo box cannot type,
     /// such as a bare Shift.
     KeyPick(KeyToken),
+    /// Adds a modifier to the selected key binding, or takes it away. The
+    /// key itself is kept, which is what tells this apart from `KeyPick`.
+    ToggleModifier(Modifier),
     AddMacroStep,
     DeleteMacroStep(usize),
     MacroDelay(usize, String),
@@ -498,6 +501,15 @@ impl App {
                         key,
                         modifiers: vec![],
                     });
+                }
+                Task::none()
+            }
+            Message::ToggleModifier(modifier) => {
+                if let Some(action) = self
+                    .selected_action()
+                    .and_then(|action| action.toggle_key_modifier(modifier))
+                {
+                    self.apply_action(action);
                 }
                 Task::none()
             }
@@ -2445,6 +2457,51 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         assert_eq!(names, vec!["Default", "Dota 2"]);
+    }
+
+    #[test]
+    fn a_combo_toggle_adds_a_right_hand_modifier_and_keeps_the_key() {
+        // The case colincci reported: recording Right Ctrl + H lost the
+        // side, because the window reports only that Ctrl is held. Clicking
+        // the toggle says which side, and the key stays put.
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = app_with_profiles();
+        app.ipc_tx = Some(tx);
+        app.selected_key = Some(KeyId::Kp01);
+        app.bindings.insert(
+            KeyId::Kp01,
+            Action::Key {
+                key: KeyToken::H,
+                modifiers: vec![],
+            },
+        );
+
+        let _ = app.update(Message::ToggleModifier(Modifier::CtrlR));
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.method, Method::SetBinding);
+        assert_eq!(
+            outgoing.params["action"],
+            json!({ "type": "key", "key": "h", "modifiers": ["ctrl_r"] })
+        );
+
+        // Clicking it again takes it off.
+        let _ = app.update(Message::ToggleModifier(Modifier::CtrlR));
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(
+            outgoing.params["action"],
+            json!({ "type": "key", "key": "h", "modifiers": [] })
+        );
+    }
+
+    #[test]
+    fn a_combo_toggle_does_nothing_to_a_binding_that_is_not_a_key() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = app_with_profiles();
+        app.ipc_tx = Some(tx);
+        app.selected_key = Some(KeyId::Kp01);
+        app.bindings.insert(KeyId::Kp01, Action::NextProfile);
+        let _ = app.update(Message::ToggleModifier(Modifier::Ctrl));
+        assert!(rx.try_recv().is_err(), "nothing may be sent");
     }
 
     #[test]

@@ -34,6 +34,8 @@ The pad is drawn in the window. Click a key to change what it sends. A key can s
 
 To set a key, press "Record a key" and then press the key you want on your keyboard or on the pad. You can also type a combo into the box, or click one of the chips.
 
+"Held keys" binds the key to a bare modifier, such as Shift on its own. "Combination modifiers" is different: each toggle adds a modifier to the key you already picked, and clicking it again takes it off. Use those to build a combo that names a side, such as right Ctrl plus H, which recording cannot do because the window only reports that Ctrl is held, never which Ctrl. They also reach a key your own keyboard does not have.
+
 Thirteen profiles ship with the app. Default is Razer's own layout: the left of a keyboard, with 1 to 5 on the top row, Tab Q W E R under that, Caps A S D F on the rest row, Shift Z X C at the bottom, Space on the thumb key and the arrow keys on the thumb pad. Any game's own key settings work with it as is.
 
 The other twelve are built from each game's default PC bindings: Counter-Strike 2, Deadlock, Diablo 4, Dota 2, Elden Ring, Elder Scrolls Online, Final Fantasy XIV, Guild Wars 2, Minecraft, Overwatch 2, Path of Exile and World of Warcraft. All of them run on Linux, natively or through Proton. Games that move with WASD put movement on the thumb pad and the most used actions on the rest row. Two profiles need a step inside the game first. Diablo 4 needs its Keyboard Movement preset switched on. Elden Ring uses the layout the game shipped with, and a save made after patch 1.12 has Jump and Dodge on different keys. The window shows that note when the profile is active and no key is selected.

@@ -90,6 +90,21 @@ pub const HELD_SHIFT_RIGHT: &str = "Shift R";
 pub const HELD_CTRL_RIGHT: &str = "Ctrl R";
 pub const HELD_ALT_RIGHT: &str = "Alt R";
 pub const HELD_SUPER_RIGHT: &str = "Super R";
+/// The eight combination toggles. They name the side on both hands, because
+/// choosing a side is the point of them, and each one leads with a `+`:
+/// a toggle adds to the key, where a held-key chip above replaces it. The
+/// two rows sit together, so they must never read the same.
+pub const LABEL_COMBO_MODIFIERS: &str = "Combination modifiers";
+pub const MOD_CTRL_LEFT: &str = "+Ctrl L";
+pub const MOD_ALT_LEFT: &str = "+Alt L";
+pub const MOD_SHIFT_LEFT: &str = "+Shift L";
+pub const MOD_SUPER_LEFT: &str = "+Super L";
+pub const MOD_CTRL_RIGHT: &str = "+Ctrl R";
+pub const MOD_ALT_RIGHT: &str = "+Alt R";
+pub const MOD_SHIFT_RIGHT: &str = "+Shift R";
+pub const MOD_SUPER_RIGHT: &str = "+Super R";
+pub const COMBO_MODIFIERS_HINT: &str =
+    "Pick a key first. These add a modifier to it without replacing it.";
 pub const AUTOMATION_WARNING: &str = "Many games ban more than one action per key press. Check the game's rules before using this in play.";
 
 /// The release notice. It names the new version and leaves the reader in

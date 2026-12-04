@@ -3,7 +3,7 @@ use crate::keys::COMBO_INPUT_ID;
 use crate::theme;
 use crate::view::widgets::{
     chip, danger_text_button, menu_style, pick_list_style, quiet_button, record_button,
-    section_label, surface_container,
+    section_label, surface_container, toggle_chip,
 };
 use iced::widget::{
     button, column, container, pick_list, row, scrollable, slider, text, text_input, Space,
@@ -11,7 +11,9 @@ use iced::widget::{
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use opentartarus_core::constants::{STICK_ROTATION_MAX_DEG, STICK_ROTATION_STEP_DEG};
 use opentartarus_core::labels::{bind_label, key_display_name_for, key_position_text_for};
-use opentartarus_core::types::{Action, KeyToken, MouseButton, MouseTarget, ScrollDir, StickMode};
+use opentartarus_core::types::{
+    Action, KeyToken, Modifier, MouseButton, MouseTarget, ScrollDir, StickMode,
+};
 
 pub const MOUSE_TARGETS: [(&str, MouseTarget); 7] = [
     (
@@ -78,6 +80,28 @@ pub const HELD_KEYS: [(&str, KeyToken); 8] = [
 /// iced 0.13 has no flow layout, so the held-key chips wrap in two fixed
 /// rows: the four left-hand keys, then the four right-hand ones.
 const HELD_ROW_ONE: usize = 4;
+
+/// The eight modifiers a key binding can hold down with its key. A chip here
+/// adds or removes one and keeps the key, which is what tells these apart
+/// from `HELD_KEYS`: those replace the key with a bare modifier.
+///
+/// They exist because the window cannot tell a left modifier from a right
+/// one while recording: it reports only that Ctrl is held. Clicking the side
+/// says which, and it works on a keyboard that has no right-hand key to
+/// press. Reported by colincci on the pull request that added the keys.
+pub const COMBO_MODIFIERS: [(&str, Modifier); 8] = [
+    (theme::MOD_CTRL_LEFT, Modifier::Ctrl),
+    (theme::MOD_ALT_LEFT, Modifier::Alt),
+    (theme::MOD_SHIFT_LEFT, Modifier::Shift),
+    (theme::MOD_SUPER_LEFT, Modifier::Super),
+    (theme::MOD_CTRL_RIGHT, Modifier::CtrlR),
+    (theme::MOD_ALT_RIGHT, Modifier::AltR),
+    (theme::MOD_SHIFT_RIGHT, Modifier::ShiftR),
+    (theme::MOD_SUPER_RIGHT, Modifier::SuperR),
+];
+
+/// The left-hand four on the first line, the right-hand four under them.
+const COMBO_ROW_ONE: usize = 4;
 
 /// What the big readout shows, and whether the hold-repeat toggle is live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +321,35 @@ fn held_key_chips<'a>() -> Element<'a, Message> {
         .into()
 }
 
+/// The combination toggles, and whether each one is on. A binding that is
+/// not a key cannot hold a modifier, so every chip is dead and a line says
+/// what to do first.
+fn combo_modifier_toggles<'a>(action: Option<&Action>) -> Element<'a, Message> {
+    let held = action.and_then(Action::key_modifiers);
+    let mut first = row![].spacing(theme::SPACE_XS);
+    let mut second = row![].spacing(theme::SPACE_XS);
+    for (index, (label, modifier)) in COMBO_MODIFIERS.into_iter().enumerate() {
+        let on = held.is_some_and(|held| held.contains(&modifier));
+        let message = held.map(|_| Message::ToggleModifier(modifier));
+        let control = toggle_chip(label, on, message);
+        if index < COMBO_ROW_ONE {
+            first = first.push(control);
+        } else {
+            second = second.push(control);
+        }
+    }
+    let mut panel = column![section_label(theme::LABEL_COMBO_MODIFIERS), first, second]
+        .spacing(theme::SPACE_SM);
+    if held.is_none() {
+        panel = panel.push(
+            text(theme::COMBO_MODIFIERS_HINT)
+                .size(theme::TEXT_SMALL)
+                .color(theme::COLOR_TEXT_FAINT),
+        );
+    }
+    panel.into()
+}
+
 fn macro_steps<'a>(action: &Action) -> Element<'a, Message> {
     let Action::Macro { steps } = action else {
         return Space::with_height(0).into();
@@ -438,6 +491,7 @@ pub fn inspector(app: &App) -> Element<'_, Message> {
                     .size(theme::TEXT_BODY)
                     .on_input(Message::ComboChanged),
                 switch(state),
+                combo_modifier_toggles(action.as_ref()),
                 held_key_chips(),
                 mouse_chips(),
                 switch_profile_controls(app),
@@ -598,6 +652,59 @@ mod tests {
                     | KeyToken::RightMeta
             );
             assert_eq!(index >= HELD_ROW_ONE, right, "{key:?} is in the wrong row");
+        }
+    }
+
+    #[test]
+    fn the_combo_toggles_are_all_eight_modifiers_named_by_side() {
+        let mods: Vec<Modifier> = COMBO_MODIFIERS.iter().map(|(_, m)| *m).collect();
+        let mut sorted = mods.clone();
+        sorted.sort_by_key(|m| format!("{m:?}"));
+        let mut every = Modifier::ALL.to_vec();
+        every.sort_by_key(|m| format!("{m:?}"));
+        assert_eq!(sorted, every, "every modifier needs a toggle");
+        assert_eq!(COMBO_ROW_ONE * 2, COMBO_MODIFIERS.len());
+        for (index, (_, modifier)) in COMBO_MODIFIERS.iter().enumerate() {
+            let left = modifier.kind() == *modifier;
+            assert_eq!(
+                index < COMBO_ROW_ONE,
+                left,
+                "{modifier:?} is in the wrong row"
+            );
+        }
+        // Each label names its side, which is the whole point of the row,
+        // and leads with a `+`, which says it adds to the key.
+        let mut labels: Vec<&str> = COMBO_MODIFIERS.iter().map(|(label, _)| *label).collect();
+        for label in &labels {
+            assert!(
+                label.ends_with(" L") || label.ends_with(" R"),
+                "{label:?} does not name a side"
+            );
+            assert!(label.starts_with('+'), "{label:?} does not read as adding");
+        }
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), COMBO_MODIFIERS.len());
+    }
+
+    #[test]
+    fn a_combo_toggle_is_a_different_control_from_a_held_key_chip() {
+        // The chips replace the key with a bare modifier; the toggles add a
+        // modifier to the key that is already there. Mixing them up is the
+        // bug this row was added to fix.
+        for (_, token) in HELD_KEYS {
+            let modifier = token.as_modifier().expect("a chip is a modifier key");
+            assert!(
+                COMBO_MODIFIERS.iter().any(|(_, m)| *m == modifier),
+                "{token:?} has a chip but no toggle"
+            );
+        }
+        let chip_labels: Vec<&str> = HELD_KEYS.iter().map(|(label, _)| *label).collect();
+        for (label, _) in COMBO_MODIFIERS {
+            assert!(
+                !chip_labels.contains(&label),
+                "{label:?} reads the same in both rows"
+            );
         }
     }
 

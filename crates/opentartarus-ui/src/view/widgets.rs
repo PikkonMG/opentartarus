@@ -192,6 +192,30 @@ pub fn quiet_button(_theme: &Theme, status: button::Status) -> button::Style {
     )
 }
 
+/// A chip that can be switched on, used for the combination modifiers.
+/// `on_press` is `None` when the binding cannot take a modifier, which
+/// leaves the chip there but dead, so the row does not jump about.
+pub fn toggle_chip<'a>(
+    label: &'a str,
+    on: bool,
+    message: Option<Message>,
+) -> iced::widget::Button<'a, Message> {
+    let mut control = button(
+        text(label)
+            .size(theme::TEXT_SMALL)
+            .line_height(theme::LINE_HEIGHT_TIGHT),
+    )
+    // Tighter than a plain chip: eight of these sit four to a line in a
+    // panel that is only `INSPECTOR_WIDTH` wide, and a chip's own padding
+    // pushed the widest label onto a second line.
+    .padding([theme::SPACE_XS, theme::SPACE_SM])
+    .style(if on { chip_on_button } else { chip_button });
+    if let Some(message) = message {
+        control = control.on_press(message);
+    }
+    control
+}
+
 /// A small cap, used for the mouse targets and the profile switch. It has
 /// the same corner as every other control: a pill's long curve turned the
 /// hairline edge into a dotted line.
@@ -286,6 +310,20 @@ pub fn selected_row_button(_theme: &Theme, status: button::Status) -> button::St
 /// in a grid has no other cue for which effect is active, so this style
 /// keeps a visible accent border to carry that meaning.
 pub fn selected_effect_button(_theme: &Theme, status: button::Status) -> button::Style {
+    control(
+        theme::COLOR_ACCENT_SOFT,
+        theme::COLOR_ACCENT_SOFT,
+        theme::COLOR_TEXT,
+        theme::COLOR_ACCENT,
+        theme::RADIUS_CONTROL,
+        theme::BORDER_SELECTED,
+        status,
+    )
+}
+
+/// A chip that is switched on. Like the selected effect card, a chip in a
+/// grid has no other cue for its state, so an accent border carries it.
+pub fn chip_on_button(_theme: &Theme, status: button::Status) -> button::Style {
     control(
         theme::COLOR_ACCENT_SOFT,
         theme::COLOR_ACCENT_SOFT,
@@ -520,11 +558,12 @@ mod tests {
     // Excludes `primary_button`: it is deliberately accent-filled, and its
     // border is set to the same accent colour as its own fill (see
     // `primary_button` above), so it draws no visible outline. Also
-    // excludes `selected_row_button` and `selected_effect_button`: both
-    // mark a selected state with accent colour by design (a soft fill for
-    // the row, an accent border for the effect card) — each has its own
-    // dedicated test below. Every other control here must never carry an
-    // accent-coloured border at rest.
+    // excludes `selected_row_button`, `selected_effect_button` and
+    // `chip_on_button`: each marks a selected or switched-on state with
+    // accent colour by design (a soft fill for the row, an accent border
+    // for the effect card and the chip) — each has its own dedicated test
+    // below. Every other control here must never carry an accent-coloured
+    // border at rest.
     fn styles() -> [fn(&Theme, button::Status) -> button::Style; 5] {
         [
             quiet_button,
@@ -553,6 +592,21 @@ mod tests {
         assert_eq!(
             plain.background,
             Some(Background::Color(Color::TRANSPARENT))
+        );
+    }
+
+    #[test]
+    fn a_switched_on_chip_reads_apart_from_one_that_is_off() {
+        let theme = theme::theme();
+        let on = chip_on_button(&theme, button::Status::Active);
+        let off = chip_button(&theme, button::Status::Active);
+        assert_eq!(on.border.color, theme::COLOR_ACCENT);
+        assert_eq!(on.border.width, theme::BORDER_SELECTED);
+        assert_ne!(on.background, off.background, "on and off must differ");
+        // Accent-soft, not accent: the primary button keeps the solid fill.
+        assert_eq!(
+            on.background,
+            Some(Background::Color(theme::COLOR_ACCENT_SOFT))
         );
     }
 

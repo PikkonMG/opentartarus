@@ -530,6 +530,20 @@ pub enum Modifier {
 }
 
 impl Modifier {
+    /// Every modifier, left hand first, then right. The daemon registers
+    /// each one on its virtual keyboard and the panel offers each one as a
+    /// toggle, so both read this single list.
+    pub const ALL: [Modifier; 8] = [
+        Modifier::Ctrl,
+        Modifier::Alt,
+        Modifier::Shift,
+        Modifier::Super,
+        Modifier::CtrlR,
+        Modifier::AltR,
+        Modifier::ShiftR,
+        Modifier::SuperR,
+    ];
+
     /// Which of the four modifiers this is, with the side dropped. A window
     /// reports only that Ctrl is held, never which Ctrl, so comparing by this
     /// tells the two sides of one modifier apart from a different modifier.
@@ -626,6 +640,52 @@ pub enum Action {
     },
     /// Steps to the next profile in list order, wrapping at the end.
     NextProfile,
+}
+
+impl Action {
+    /// The modifiers this binding holds down with its key, seen through a
+    /// hold-repeat wrapper. `None` when the binding is not a key.
+    pub fn key_modifiers(&self) -> Option<&[Modifier]> {
+        match self {
+            Self::Key { modifiers, .. } => Some(modifiers),
+            Self::HoldRepeat { inner, .. } => inner.key_modifiers(),
+            _ => None,
+        }
+    }
+
+    /// A copy of this binding holding `modifiers` instead of its own, with
+    /// any hold-repeat wrapper kept. `None` when the binding is not a key.
+    pub fn with_key_modifiers(&self, modifiers: Vec<Modifier>) -> Option<Action> {
+        match self {
+            Self::Key { key, .. } => Some(Self::Key {
+                key: *key,
+                modifiers,
+            }),
+            Self::HoldRepeat { inner, rate_ms } => Some(Self::HoldRepeat {
+                inner: Box::new(inner.with_key_modifiers(modifiers)?),
+                rate_ms: *rate_ms,
+            }),
+            _ => None,
+        }
+    }
+
+    /// This binding with `modifier` added if it was absent, or taken away if
+    /// it was held. `None` when the binding is not a key.
+    pub fn toggle_key_modifier(&self, modifier: Modifier) -> Option<Action> {
+        let held = self.key_modifiers()?;
+        let mut next: Vec<Modifier> = Modifier::ALL
+            .into_iter()
+            .filter(|candidate| {
+                if *candidate == modifier {
+                    !held.contains(candidate)
+                } else {
+                    held.contains(candidate)
+                }
+            })
+            .collect();
+        next.dedup();
+        self.with_key_modifiers(next)
+    }
 }
 
 /// A profile change a key asked for. The remap engine records it and the
@@ -806,6 +866,101 @@ impl From<ProfileDe> for Profile {
             setup_note: raw.setup_note,
             shipped_revision: raw.shipped_revision,
             unknown_key_ids,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(modifiers: Vec<Modifier>) -> Action {
+        Action::Key {
+            key: KeyToken::H,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn every_modifier_is_listed_once_and_left_hand_first() {
+        assert_eq!(Modifier::ALL.len(), 8);
+        let mut seen = Modifier::ALL.to_vec();
+        let total = seen.len();
+        seen.sort_by_key(|m| format!("{m:?}"));
+        seen.dedup();
+        assert_eq!(seen.len(), total, "a modifier is listed twice");
+        let (left, right) = Modifier::ALL.split_at(4);
+        assert!(left.iter().all(|m| m.kind() == *m), "left hand first");
+        assert!(right.iter().all(|m| m.kind() != *m), "right hand second");
+    }
+
+    #[test]
+    fn toggling_a_modifier_keeps_the_key() {
+        let on = key(vec![]).toggle_key_modifier(Modifier::CtrlR).unwrap();
+        assert_eq!(on, key(vec![Modifier::CtrlR]));
+        let off = on.toggle_key_modifier(Modifier::CtrlR).unwrap();
+        assert_eq!(off, key(vec![]));
+    }
+
+    #[test]
+    fn the_two_sides_of_one_modifier_are_held_apart() {
+        let both = key(vec![])
+            .toggle_key_modifier(Modifier::Ctrl)
+            .unwrap()
+            .toggle_key_modifier(Modifier::CtrlR)
+            .unwrap();
+        assert_eq!(
+            both.key_modifiers(),
+            Some([Modifier::Ctrl, Modifier::CtrlR].as_slice())
+        );
+    }
+
+    #[test]
+    fn held_modifiers_come_back_in_one_fixed_order() {
+        let mut action = key(vec![]);
+        for modifier in [Modifier::SuperR, Modifier::Alt, Modifier::ShiftR] {
+            action = action.toggle_key_modifier(modifier).unwrap();
+        }
+        assert_eq!(
+            action.key_modifiers(),
+            Some([Modifier::Alt, Modifier::ShiftR, Modifier::SuperR].as_slice()),
+            "the list follows Modifier::ALL, not the click order"
+        );
+    }
+
+    #[test]
+    fn a_hold_repeat_keeps_its_wrapper_when_a_modifier_is_toggled() {
+        let wrapped = Action::HoldRepeat {
+            inner: Box::new(key(vec![])),
+            rate_ms: 40,
+        };
+        let on = wrapped.toggle_key_modifier(Modifier::AltR).unwrap();
+        match on {
+            Action::HoldRepeat { inner, rate_ms } => {
+                assert_eq!(rate_ms, 40);
+                assert_eq!(*inner, key(vec![Modifier::AltR]));
+            }
+            other => panic!("the wrapper was lost: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_binding_that_is_not_a_key_holds_no_modifier() {
+        for action in [
+            Action::Mouse {
+                target: MouseTarget::Button {
+                    button: MouseButton::Left,
+                },
+            },
+            Action::Macro { steps: Vec::new() },
+            Action::NextProfile,
+        ] {
+            assert_eq!(action.key_modifiers(), None, "{action:?}");
+            assert_eq!(
+                action.toggle_key_modifier(Modifier::Ctrl),
+                None,
+                "{action:?}"
+            );
         }
     }
 }

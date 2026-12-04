@@ -122,8 +122,8 @@ fn build_keyboard() -> Result<VirtualDevice, ErrorCode> {
     for token in ALL_KEY_TOKENS {
         keys.insert(KeyCode::new(token_to_evdev(*token)));
     }
-    for modifier in ALL_MODIFIERS {
-        keys.insert(KeyCode::new(modifier_to_evdev(*modifier)));
+    for modifier in Modifier::ALL {
+        keys.insert(KeyCode::new(modifier_to_evdev(modifier)));
     }
     VirtualDevice::builder()
         .map_err(|_| ErrorCode::Permission)?
@@ -200,17 +200,6 @@ fn build_controller() -> Result<VirtualDevice, ErrorCode> {
     }
     builder.build().map_err(|_| ErrorCode::Permission)
 }
-
-const ALL_MODIFIERS: &[Modifier] = &[
-    Modifier::Ctrl,
-    Modifier::Shift,
-    Modifier::Alt,
-    Modifier::Super,
-    Modifier::CtrlR,
-    Modifier::ShiftR,
-    Modifier::AltR,
-    Modifier::SuperR,
-];
 
 const ALL_MOUSE_BUTTONS: &[MouseButton] = &[
     MouseButton::Left,
