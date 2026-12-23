@@ -1,4 +1,5 @@
 use crate::error::ErrorCode;
+use crate::light_presets::SavedPreset;
 use crate::paths::Paths;
 use crate::types::Profile;
 use serde::{Deserialize, Serialize};
@@ -196,6 +197,58 @@ pub fn read_stick_rotation(paths: &Paths) -> i32 {
         .unwrap_or(0)
 }
 
+/// Settings that only the window reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiSettings {
+    /// Whether the lighting tab animates its picture of the pad.
+    #[serde(default = "yes")]
+    pub animate_preview: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            animate_preview: true,
+        }
+    }
+}
+
+/// The window's settings, or the defaults if the file is missing or broken.
+pub fn read_ui_settings(paths: &Paths) -> UiSettings {
+    fs::read(&paths.ui_settings_file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_ui_settings(paths: &Paths, settings: &UiSettings) -> Result<(), ErrorCode> {
+    fs::create_dir_all(&paths.config_dir).map_err(|_| ErrorCode::Io)?;
+    let json = serde_json::to_vec_pretty(settings).map_err(|_| ErrorCode::Io)?;
+    fs::write(&paths.ui_settings_file, json).map_err(|_| ErrorCode::Io)
+}
+
+/// The user's saved lighting presets, in the order they were made. A missing
+/// or unreadable file reads as none, and broken entries are skipped.
+pub fn read_saved_presets(paths: &Paths) -> Vec<SavedPreset> {
+    fs::read(&paths.light_presets_file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<SavedPreset>>(&bytes).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(SavedPreset::is_valid)
+        .collect()
+}
+
+pub fn write_saved_presets(paths: &Paths, presets: &[SavedPreset]) -> Result<(), ErrorCode> {
+    fs::create_dir_all(&paths.config_dir).map_err(|_| ErrorCode::Io)?;
+    let json = serde_json::to_vec_pretty(presets).map_err(|_| ErrorCode::Io)?;
+    fs::write(&paths.light_presets_file, json).map_err(|_| ErrorCode::Io)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +307,42 @@ mod tests {
       "bindings": {},
       "lighting": { "effect": "none", "brightness": 80 }
     }"#;
+
+    #[test]
+    fn ui_settings_default_to_animating_and_round_trip() {
+        let paths = tmp_paths();
+        assert!(
+            read_ui_settings(&paths).animate_preview,
+            "on until turned off"
+        );
+        let off = UiSettings {
+            animate_preview: false,
+        };
+        write_ui_settings(&paths, &off).unwrap();
+        assert_eq!(read_ui_settings(&paths), off);
+        fs::write(&paths.ui_settings_file, b"{}").unwrap();
+        assert!(read_ui_settings(&paths).animate_preview);
+    }
+
+    #[test]
+    fn saved_presets_round_trip_and_broken_ones_are_dropped() {
+        let paths = tmp_paths();
+        assert!(read_saved_presets(&paths).is_empty(), "nothing saved yet");
+        let good = SavedPreset {
+            name: "Raid".into(),
+            frame: vec![vec![[1, 2, 3]; 6]; 5],
+            animation: None,
+        };
+        let broken = SavedPreset {
+            name: "".into(),
+            frame: Vec::new(),
+            animation: None,
+        };
+        write_saved_presets(&paths, &[good.clone(), broken]).unwrap();
+        assert_eq!(read_saved_presets(&paths), vec![good]);
+        fs::write(&paths.light_presets_file, b"not json").unwrap();
+        assert!(read_saved_presets(&paths).is_empty());
+    }
 
     #[test]
     fn listing_a_fresh_install_is_empty_not_an_error() {

@@ -1,3 +1,4 @@
+pub mod animation;
 pub mod binpath;
 pub mod codec;
 pub mod constants;
@@ -5,6 +6,7 @@ pub mod error;
 pub mod ipc;
 pub mod keymap;
 pub mod labels;
+pub mod light_presets;
 pub mod lighting;
 pub mod pack;
 pub mod paths;

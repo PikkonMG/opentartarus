@@ -1,8 +1,8 @@
 use crate::client::{self, FixPermissionsOutcome, Outgoing};
 use crate::keys::{
-    capture_window_key, is_combo_id, is_new_profile_id, is_rename_profile_id, query_focused_id,
-    submit_record_key_params, submit_record_mouse_params, KeyCapture, NEW_PROFILE_INPUT_ID,
-    RENAME_PROFILE_INPUT_ID,
+    capture_window_key, is_combo_id, is_hex_input_id, is_new_profile_id, is_rename_profile_id,
+    is_save_preset_id, query_focused_id, submit_record_key_params, submit_record_mouse_params,
+    KeyCapture, NEW_PROFILE_INPUT_ID, RENAME_PROFILE_INPUT_ID, SAVE_PRESET_INPUT_ID,
 };
 use crate::theme;
 use iced::advanced::widget::Id;
@@ -13,18 +13,27 @@ use iced::mouse;
 use iced::widget::text_input;
 use iced::window::{self, Mode};
 use iced::{event, Event, Subscription, Task, Theme};
+use opentartarus_core::animation::{
+    Animation, AnimationKind, FRAME_INTERVAL_MS, SPEED_MAX, SPEED_MIN,
+};
 use opentartarus_core::constants::{
     HOLD_REPEAT_RATE_DEFAULT_MS, MACRO_MAX_DELAY_MS, MACRO_MAX_STEPS, RECORD_TIMEOUT_MS,
     STICK_ROTATION_MAX_DEG,
 };
 use opentartarus_core::error::ErrorCode;
 use opentartarus_core::ipc::{EventMethod, Method, WireError};
+use opentartarus_core::light_presets::{
+    preset_by_id, saved_name, with_saved, PresetGroup, SavedPreset,
+};
+use opentartarus_core::lighting::{
+    fill_column, fill_row, set_key, solid_frame, FRAME_ROWS, HOME_ROW, ROW_KEYS,
+};
 use opentartarus_core::pack;
 use opentartarus_core::paths::Paths;
 use opentartarus_core::store;
 use opentartarus_core::types::{
-    Action, DeviceModel, Edge, KeyId, KeyToken, Lighting, LightingEffect, MacroKind, MacroStep,
-    Modifier, MouseTarget, Profile, StickMode,
+    Action, DeviceModel, Edge, KeyId, KeyToken, Layer, Lighting, LightingEffect, MacroKind,
+    MacroStep, Modifier, MouseTarget, Profile, StickMode,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -142,6 +151,36 @@ pub enum Message {
     ToggleMenu,
     HoverKey(Option<KeyId>),
     LightingPreset([u8; 3]),
+    /// Picks the key at `row`, `column`. The paint mode decides whether the
+    /// colour controls then edit its row, its column or just that key.
+    LightingCell(usize, usize),
+    PaintModePick(PaintMode),
+    /// Replaces the custom frame with a preset's, by preset id.
+    LightFramePreset(&'static str),
+    /// Shows one shelf of presets in the lighting tab's side panel.
+    PresetShelfPick(PresetShelf),
+    /// Opens the name box for saving the current frame as a preset.
+    StartSavePreset,
+    SavePresetNameChanged(String),
+    SubmitSavePreset,
+    CancelSavePreset,
+    /// Applies one of the user's saved presets, by its place in the list.
+    LightSavedPreset(usize),
+    DeleteSavedPreset(usize),
+    /// Copies the shown colour's hex code to the clipboard.
+    CopyHex,
+    /// Typing in the hex box. A complete code applies at once.
+    HexDraftChanged(String),
+    SubmitHex,
+    /// Sets or clears the custom frame's animation.
+    LightingAnimation(Option<AnimationKind>),
+    LightingSpeed(u8),
+    /// Moves the lighting tab's animation preview on.
+    AnimationTick(std::time::Instant),
+    /// The window gained or lost focus.
+    WindowFocus(bool),
+    /// Turns the lighting tab's animated preview on or off.
+    AnimatePreview(bool),
     DragWindow,
     MinimizeWindow,
     ToggleMaximize,
@@ -162,6 +201,8 @@ pub enum Message {
     NextProfilePick,
     /// Binds the selected key to jump to one profile.
     SwitchProfilePick(ProfileChoice),
+    /// Shows and edits the normal bindings or the Hypershift layer.
+    SelectLayer(Layer),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +263,10 @@ pub struct App {
     /// Cleared when the user dismisses the notice, so it shows once.
     pub update_tag: Option<String>,
     pub bindings: BTreeMap<KeyId, Action>,
+    /// The active profile's Hypershift layer (V2 Pro only).
+    pub hypershift_bindings: BTreeMap<KeyId, Action>,
+    /// The layer the keypad shows and edits. See `shown_layer`.
+    pub layer: Layer,
     pub lighting: Lighting,
     /// The active profile's in-game setup step, shown while no key is
     /// selected. Most profiles have none.
@@ -238,6 +283,33 @@ pub struct App {
     pub menu_open: bool,
     pub hovered_key: Option<KeyId>,
     pub lighting_saved: bool,
+    /// The key last picked on the lighting tab's pad, as `(row, column)`.
+    pub lighting_cell: (usize, usize),
+    /// Whether the colour controls edit the picked key's row, column or
+    /// the key alone.
+    pub paint_mode: PaintMode,
+    /// The presets the lighting tab's side panel lists.
+    pub preset_shelf: PresetShelf,
+    /// The lighting presets the user saved, shared by every profile.
+    pub saved_presets: Vec<SavedPreset>,
+    /// Where saved presets and the window's settings are written. `None`
+    /// keeps them in memory only, as tests do.
+    pub config_paths: Option<Paths>,
+    /// Whether the lighting tab animates its picture of the pad. Off, it
+    /// shows the still frame; the pad itself animates either way.
+    pub animate_preview: bool,
+    /// `Some` while the name box for saving a preset is open.
+    pub save_preset_name: Option<String>,
+    /// What is typed in the hex box, while it differs from the colour.
+    pub hex_draft: Option<String>,
+    /// The hex code last copied, so the button can say so.
+    pub copied_hex: Option<String>,
+    /// When the animation preview started, and how far it has run.
+    pub preview_origin: std::time::Instant,
+    pub preview_time: f32,
+    /// Whether the window has focus. The preview pauses without it, so a
+    /// game in front costs nothing.
+    pub window_focused: bool,
     /// `Some` while the inline name box at the bottom of the profile list is
     /// open; the text is what has been typed so far.
     pub new_profile_name: Option<String>,
@@ -267,10 +339,14 @@ impl Default for App {
             grab_conflict: None,
             update_tag: None,
             bindings: BTreeMap::new(),
+            hypershift_bindings: BTreeMap::new(),
+            layer: Layer::Base,
             lighting: Lighting {
                 effect: LightingEffect::None,
                 brightness: theme::DEFAULT_BRIGHTNESS,
                 color: None,
+                frame: None,
+                animation: None,
             },
             setup_note: None,
             selected_key: None,
@@ -285,6 +361,18 @@ impl Default for App {
             menu_open: false,
             hovered_key: None,
             lighting_saved: false,
+            lighting_cell: (HOME_ROW, 0),
+            paint_mode: PaintMode::Row,
+            preset_shelf: PresetShelf::Group(PresetGroup::WorldOfWarcraft),
+            saved_presets: Vec::new(),
+            config_paths: None,
+            animate_preview: true,
+            save_preset_name: None,
+            hex_draft: None,
+            copied_hex: None,
+            preview_origin: std::time::Instant::now(),
+            preview_time: 0.0,
+            window_focused: true,
             new_profile_name: None,
             renaming_profile: None,
             stick_mode: StickMode::default(),
@@ -306,6 +394,12 @@ impl App {
         Subscription::batch([
             client::subscription(),
             window::close_requests().map(Message::CloseRequested),
+            if self.previews_animation() {
+                iced::time::every(std::time::Duration::from_millis(FRAME_INTERVAL_MS))
+                    .map(Message::AnimationTick)
+            } else {
+                Subscription::none()
+            },
             event::listen_with(|event, _status, _id| match event {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key,
@@ -318,6 +412,8 @@ impl App {
                     modifiers,
                 }),
                 Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::RefreshComboFocus),
+                Event::Window(window::Event::Focused) => Some(Message::WindowFocus(true)),
+                Event::Window(window::Event::Unfocused) => Some(Message::WindowFocus(false)),
                 _ => None,
             }),
         ])
@@ -375,11 +471,24 @@ impl App {
                 self.combo_focused = false;
                 Task::none()
             }
+            Message::SelectLayer(layer) => {
+                self.layer = layer;
+                if self.shown_layer() == Layer::Hypershift
+                    && self.selected_key == Some(KeyId::Hypershift)
+                {
+                    self.selected_key = None;
+                }
+                Task::none()
+            }
             Message::Record => {
                 if let Some(key_id) = self.selected_key {
                     self.send(
                         Method::StartRecord,
-                        json!({ "key_id": key_id, "timeout_ms": RECORD_TIMEOUT_MS }),
+                        json!({
+                            "key_id": key_id,
+                            "layer": self.shown_layer(),
+                            "timeout_ms": RECORD_TIMEOUT_MS,
+                        }),
                     );
                     self.recording = true;
                 }
@@ -392,10 +501,11 @@ impl App {
             }
             Message::ClearBinding => {
                 if let (Some(profile_id), Some(key_id)) = (self.profile_id(), self.selected_key) {
-                    self.bindings.remove(&key_id);
+                    let layer = self.shown_layer();
+                    self.shown_bindings_mut().remove(&key_id);
                     self.send(
                         Method::ClearBinding,
-                        json!({ "profile_id": profile_id, "key_id": key_id }),
+                        json!({ "profile_id": profile_id, "key_id": key_id, "layer": layer }),
                     );
                 }
                 Task::none()
@@ -437,6 +547,18 @@ impl App {
                 if is_new_profile_id(focused.as_ref()) {
                     if matches!(key, Key::Named(Named::Escape)) {
                         self.new_profile_name = None;
+                    }
+                    return Task::none();
+                }
+                if is_save_preset_id(focused.as_ref()) {
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        self.save_preset_name = None;
+                    }
+                    return Task::none();
+                }
+                if is_hex_input_id(focused.as_ref()) {
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        self.hex_draft = None;
                     }
                     return Task::none();
                 }
@@ -540,10 +662,15 @@ impl App {
                         if let (Some(profile_id), Some(key_id)) =
                             (self.profile_id(), self.selected_key)
                         {
-                            self.bindings.remove(&key_id);
+                            let layer = self.shown_layer();
+                            self.shown_bindings_mut().remove(&key_id);
                             self.send(
                                 Method::ClearBinding,
-                                json!({ "profile_id": profile_id, "key_id": key_id }),
+                                json!({
+                                    "profile_id": profile_id,
+                                    "key_id": key_id,
+                                    "layer": layer,
+                                }),
                             );
                         }
                     } else {
@@ -568,6 +695,10 @@ impl App {
                 if uses_color(effect) && self.lighting.color.is_none() {
                     self.lighting.color = Some(theme::DEFAULT_LIGHT_COLOR);
                 }
+                if effect == LightingEffect::Custom && self.lighting.frame.is_none() {
+                    let rgb = self.lighting.color.unwrap_or(theme::DEFAULT_LIGHT_COLOR);
+                    self.lighting.frame = Some(solid_frame(rgb));
+                }
                 self.send_lighting();
                 self.lighting_saved = true;
                 Task::none()
@@ -579,11 +710,12 @@ impl App {
                 Task::none()
             }
             Message::LightingColor(channel, value) => {
-                let mut rgb = self.lighting.color.unwrap_or(theme::DEFAULT_LIGHT_COLOR);
+                self.hex_draft = None;
+                let mut rgb = self.edited_color();
                 if channel < 3 {
                     rgb[channel] = value;
                 }
-                self.lighting.color = Some(rgb);
+                self.set_edited_color(rgb);
                 self.send_lighting();
                 self.lighting_saved = true;
                 Task::none()
@@ -664,9 +796,162 @@ impl App {
                 Task::none()
             }
             Message::LightingPreset(rgb) => {
-                self.lighting.color = Some(rgb);
+                self.hex_draft = None;
+                self.set_edited_color(rgb);
                 self.send_lighting();
                 self.lighting_saved = true;
+                Task::none()
+            }
+            Message::PaintModePick(mode) => {
+                self.paint_mode = mode;
+                self.hex_draft = None;
+                Task::none()
+            }
+            Message::LightingCell(row, column) => {
+                self.hex_draft = None;
+                let row = row.min(FRAME_ROWS - 1);
+                self.lighting_cell = (row, column.min(ROW_KEYS[row] - 1));
+                // Picking a key on a pad lit in one colour starts a custom
+                // frame in that colour, so the key can then take its own.
+                if self.lighting.effect != LightingEffect::Custom
+                    && self
+                        .offered_effects()
+                        .contains(&EffectChoice(LightingEffect::Custom))
+                {
+                    return self.update(Message::LightingEffect(EffectChoice(
+                        LightingEffect::Custom,
+                    )));
+                }
+                Task::none()
+            }
+            Message::PresetShelfPick(shelf) => {
+                self.preset_shelf = shelf;
+                Task::none()
+            }
+            Message::StartSavePreset => {
+                if self.lighting.effect != LightingEffect::Custom {
+                    return Task::none();
+                }
+                self.preset_shelf = PresetShelf::Saved;
+                self.save_preset_name = Some(String::new());
+                text_input::focus(text_input::Id::new(SAVE_PRESET_INPUT_ID))
+            }
+            Message::SavePresetNameChanged(text) => {
+                if self.save_preset_name.is_some() {
+                    self.save_preset_name = Some(text);
+                }
+                Task::none()
+            }
+            Message::SubmitSavePreset => {
+                // A blank name keeps the box open, as the new-profile box does.
+                let name = self.save_preset_name.as_deref().and_then(saved_name);
+                let (Some(name), Some(frame)) = (name, self.lighting.frame.clone()) else {
+                    return Task::none();
+                };
+                let preset = SavedPreset {
+                    name,
+                    frame,
+                    animation: self.lighting.animation,
+                };
+                let presets = std::mem::take(&mut self.saved_presets);
+                self.saved_presets = with_saved(presets, preset);
+                self.save_preset_name = None;
+                self.write_saved_presets();
+                Task::none()
+            }
+            Message::CancelSavePreset => {
+                self.save_preset_name = None;
+                Task::none()
+            }
+            Message::LightSavedPreset(index) => {
+                self.hex_draft = None;
+                if let Some(preset) = self.saved_presets.get(index) {
+                    self.lighting.effect = LightingEffect::Custom;
+                    self.lighting.frame = Some(preset.frame.clone());
+                    self.lighting.animation = preset.animation;
+                    self.send_lighting();
+                    self.lighting_saved = true;
+                }
+                Task::none()
+            }
+            Message::CopyHex => {
+                let hex = hex_code(self.edited_color());
+                self.copied_hex = Some(hex.clone());
+                iced::clipboard::write(hex)
+            }
+            Message::HexDraftChanged(text) => {
+                if let Some(rgb) = parse_hex(&text) {
+                    self.set_edited_color(rgb);
+                    self.send_lighting();
+                    self.lighting_saved = true;
+                }
+                self.hex_draft = Some(text);
+                Task::none()
+            }
+            Message::SubmitHex => {
+                if let Some(rgb) = self.hex_draft.as_deref().and_then(parse_hex) {
+                    self.set_edited_color(rgb);
+                    self.send_lighting();
+                    self.lighting_saved = true;
+                }
+                self.hex_draft = None;
+                Task::none()
+            }
+            Message::LightingAnimation(kind) => {
+                let speed = self
+                    .lighting
+                    .animation
+                    .map_or(opentartarus_core::animation::SPEED_DEFAULT, |a| a.speed);
+                self.lighting.animation = kind.map(|kind| Animation { kind, speed });
+                self.preview_origin = std::time::Instant::now();
+                self.preview_time = 0.0;
+                self.send_lighting();
+                self.lighting_saved = true;
+                Task::none()
+            }
+            Message::LightingSpeed(speed) => {
+                if let Some(animation) = self.lighting.animation.as_mut() {
+                    animation.speed = speed.clamp(SPEED_MIN, SPEED_MAX);
+                    self.send_lighting();
+                    self.lighting_saved = true;
+                }
+                Task::none()
+            }
+            Message::AnimatePreview(on) => {
+                self.animate_preview = on;
+                if let Some(paths) = &self.config_paths {
+                    let settings = store::UiSettings {
+                        animate_preview: on,
+                    };
+                    if store::write_ui_settings(paths, &settings).is_err() {
+                        self.last_error = Some(ErrorCode::Io.user_message().to_string());
+                    }
+                }
+                Task::none()
+            }
+            Message::WindowFocus(focused) => {
+                self.window_focused = focused;
+                Task::none()
+            }
+            Message::AnimationTick(now) => {
+                self.preview_time = now.duration_since(self.preview_origin).as_secs_f32();
+                Task::none()
+            }
+            Message::DeleteSavedPreset(index) => {
+                if index < self.saved_presets.len() {
+                    self.saved_presets.remove(index);
+                    self.write_saved_presets();
+                }
+                Task::none()
+            }
+            Message::LightFramePreset(id) => {
+                self.hex_draft = None;
+                if let Some(preset) = preset_by_id(id) {
+                    self.lighting.effect = LightingEffect::Custom;
+                    self.lighting.frame = Some(preset.frame());
+                    self.send_lighting();
+                    self.lighting_saved = true;
+                }
                 Task::none()
             }
             // The window has no system title bar, so the header does the work
@@ -867,7 +1152,58 @@ impl App {
 
     pub fn selected_action(&self) -> Option<Action> {
         self.selected_key
-            .and_then(|id| self.bindings.get(&id).cloned())
+            .and_then(|id| self.shown_bindings().get(&id).cloned())
+    }
+
+    /// The layer the keypad shows. Only the V2 Pro has Hypershift, so any
+    /// other pad always shows its normal bindings.
+    pub fn shown_layer(&self) -> Layer {
+        if self.model == Some(DeviceModel::V2Pro) {
+            self.layer
+        } else {
+            Layer::Base
+        }
+    }
+
+    pub fn shown_bindings(&self) -> &BTreeMap<KeyId, Action> {
+        self.bindings_for(self.shown_layer())
+    }
+
+    fn shown_bindings_mut(&mut self) -> &mut BTreeMap<KeyId, Action> {
+        match self.shown_layer() {
+            Layer::Base => &mut self.bindings,
+            Layer::Hypershift => &mut self.hypershift_bindings,
+        }
+    }
+
+    fn bindings_for(&self, layer: Layer) -> &BTreeMap<KeyId, Action> {
+        match layer {
+            Layer::Base => &self.bindings,
+            Layer::Hypershift => &self.hypershift_bindings,
+        }
+    }
+
+    /// Stores a binding the daemon recorded, in the layer it was recorded
+    /// for, which may no longer be the one on show.
+    fn store_recorded(&mut self, result: &Value) {
+        let Ok(key_id) =
+            serde_json::from_value::<KeyId>(result.get("key_id").cloned().unwrap_or(Value::Null))
+        else {
+            return;
+        };
+        let Ok(action) =
+            serde_json::from_value::<Action>(result.get("action").cloned().unwrap_or(Value::Null))
+        else {
+            return;
+        };
+        let layer = result
+            .get("layer")
+            .and_then(|v| serde_json::from_value::<Layer>(v.clone()).ok())
+            .unwrap_or_default();
+        match layer {
+            Layer::Base => self.bindings.insert(key_id, action),
+            Layer::Hypershift => self.hypershift_bindings.insert(key_id, action),
+        };
     }
 
     /// Every profile the switch-profile picker can jump to, in list order.
@@ -947,16 +1283,111 @@ impl App {
 
     fn apply_action(&mut self, action: Action) {
         if let (Some(profile_id), Some(key_id)) = (self.profile_id(), self.selected_key) {
-            self.bindings.insert(key_id, action.clone());
+            let layer = self.shown_layer();
+            self.shown_bindings_mut().insert(key_id, action.clone());
             self.send(
                 Method::SetBinding,
                 json!({
                     "profile_id": profile_id,
                     "key_id": key_id,
+                    "layer": layer,
                     "action": action,
                 }),
             );
         }
+    }
+
+    /// The window's starting state: the default, plus the saved presets
+    /// read from disk.
+    pub fn boot() -> (Self, Task<Message>) {
+        let paths = Paths::from_env();
+        let app = Self {
+            saved_presets: store::read_saved_presets(&paths),
+            animate_preview: store::read_ui_settings(&paths).animate_preview,
+            config_paths: Some(paths),
+            ..Self::default()
+        };
+        // The release check is the only thing that must happen once at
+        // start-up rather than in answer to something the user did.
+        let check = Task::perform(crate::update::latest_release_tag(), Message::UpdateChecked);
+        (app, check)
+    }
+
+    fn write_saved_presets(&mut self) {
+        if let Some(paths) = &self.config_paths {
+            if store::write_saved_presets(paths, &self.saved_presets).is_err() {
+                self.last_error = Some(ErrorCode::Io.user_message().to_string());
+            }
+        }
+    }
+
+    /// The colour the colour controls show: the picked key's for a custom
+    /// frame, else the plain colour.
+    pub fn edited_color(&self) -> [u8; 3] {
+        if self.lighting.effect == LightingEffect::Custom {
+            let (row, column) = self.lighting_cell;
+            if let Some(rgb) = self
+                .lighting
+                .frame
+                .as_ref()
+                .and_then(|frame| frame.get(row))
+                .and_then(|cells| cells.get(column))
+            {
+                return *rgb;
+            }
+        }
+        self.lighting.color.unwrap_or(theme::DEFAULT_LIGHT_COLOR)
+    }
+
+    /// The keys the colour controls are editing, as `(row, column)`.
+    pub fn painted_cells(&self) -> Vec<(usize, usize)> {
+        let (row, column) = self.lighting_cell;
+        match self.paint_mode {
+            PaintMode::Row => (0..ROW_KEYS[row]).map(|c| (row, c)).collect(),
+            PaintMode::Column => (0..FRAME_ROWS)
+                .filter(|r| column < ROW_KEYS[*r])
+                .map(|r| (r, column))
+                .collect(),
+            PaintMode::Key => vec![(row, column)],
+        }
+    }
+
+    /// Whether the lighting tab is showing an animation that needs redrawing.
+    pub fn previews_animation(&self) -> bool {
+        self.tab == Tab::Lighting
+            && !self.hidden
+            && self.window_focused
+            && self.animate_preview
+            && self.lighting.effect == LightingEffect::Custom
+            && self.lighting.animation.is_some()
+    }
+
+    fn set_edited_color(&mut self, rgb: [u8; 3]) {
+        if self.lighting.effect == LightingEffect::Custom {
+            let frame = self.lighting.frame.get_or_insert_with(Vec::new);
+            let (row, column) = self.lighting_cell;
+            match self.paint_mode {
+                PaintMode::Row => fill_row(frame, row, rgb),
+                PaintMode::Column => fill_column(frame, column, rgb),
+                PaintMode::Key => set_key(frame, row, column, rgb),
+            }
+        } else {
+            self.lighting.color = Some(rgb);
+        }
+    }
+
+    /// The effects the lighting tab offers. A custom frame needs a pad whose
+    /// LED grid is mapped, so it shows only on the V2 Pro, or when the profile
+    /// already has one.
+    pub fn offered_effects(&self) -> Vec<EffectChoice> {
+        LIGHTING_EFFECTS
+            .into_iter()
+            .filter(|choice| {
+                choice.0 != LightingEffect::Custom
+                    || self.model == Some(DeviceModel::V2Pro)
+                    || self.lighting.effect == LightingEffect::Custom
+            })
+            .collect()
     }
 
     fn send_lighting(&self) {
@@ -1017,15 +1448,7 @@ impl App {
             }
             Some(Method::SubmitRecord) => {
                 self.recording = false;
-                if let Ok(key_id) = serde_json::from_value::<KeyId>(
-                    result.get("key_id").cloned().unwrap_or(Value::Null),
-                ) {
-                    if let Ok(action) = serde_json::from_value::<Action>(
-                        result.get("action").cloned().unwrap_or(Value::Null),
-                    ) {
-                        self.bindings.insert(key_id, action);
-                    }
-                }
+                self.store_recorded(&result);
             }
             _ => {}
         }
@@ -1039,16 +1462,7 @@ impl App {
             }
             EventMethod::Recorded => {
                 self.recording = false;
-                if let Ok(action) = serde_json::from_value::<Action>(
-                    params.get("action").cloned().unwrap_or(Value::Null),
-                ) {
-                    if let Some(key_id) = params
-                        .get("key_id")
-                        .and_then(|v| serde_json::from_value::<KeyId>(v.clone()).ok())
-                    {
-                        self.bindings.insert(key_id, action);
-                    }
-                }
+                self.store_recorded(&params);
                 Task::none()
             }
             EventMethod::RecordCancelled => {
@@ -1196,7 +1610,7 @@ impl App {
             .into_iter()
             .filter_map(|id| by_id.remove(&id))
             .map(|r| ProfileRow {
-                color: read_profile(&r.id).and_then(|profile| profile.lighting.color),
+                color: read_profile(&r.id).and_then(|profile| profile.lighting.main_color()),
                 id: r.id,
                 name: r.name,
                 is_active: r.is_active,
@@ -1209,6 +1623,7 @@ impl App {
     fn load_profile(&mut self, id: &str) {
         if let Some(profile) = read_profile(id) {
             self.bindings = profile.layout(self.model).clone();
+            self.hypershift_bindings = profile.hypershift;
             self.lighting = profile.lighting;
             self.setup_note = profile.setup_note;
             self.stick_mode = profile.stick_mode;
@@ -1258,6 +1673,36 @@ fn grab_conflict_name(raw: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// `rgb` as `#RRGGBB`.
+pub fn hex_code(rgb: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
+}
+
+/// A colour typed as hex: `#RRGGBB` or `#RGB`, with or without the `#`.
+pub fn parse_hex(text: &str) -> Option<[u8; 3]> {
+    let digits = text.trim().trim_start_matches('#');
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |s: &str| u8::from_str_radix(s, 16).ok();
+    match digits.len() {
+        6 => Some([
+            channel(&digits[0..2])?,
+            channel(&digits[2..4])?,
+            channel(&digits[4..6])?,
+        ]),
+        3 => {
+            let mut out = [0u8; 3];
+            for (i, c) in digits.chars().enumerate() {
+                let v = channel(&c.to_string())?;
+                out[i] = v * 17;
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 pub fn uses_color(effect: LightingEffect) -> bool {
     matches!(
         effect,
@@ -1277,7 +1722,29 @@ pub fn effect_name(effect: LightingEffect) -> &'static str {
         LightingEffect::Reactive => "reactive",
         LightingEffect::Starlight => "starlight",
         LightingEffect::None => "none",
+        LightingEffect::Custom => "custom",
     }
+}
+
+/// What the colour controls change on a custom frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaintMode {
+    #[default]
+    Row,
+    Column,
+    Key,
+}
+
+impl PaintMode {
+    pub const ALL: [PaintMode; 3] = [PaintMode::Row, PaintMode::Column, PaintMode::Key];
+}
+
+/// What the lighting tab's side panel lists: one group of shipped presets,
+/// or the user's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetShelf {
+    Group(PresetGroup),
+    Saved,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1314,13 +1781,14 @@ impl App {
     }
 }
 
-pub const LIGHTING_EFFECTS: [EffectChoice; 7] = [
+pub const LIGHTING_EFFECTS: [EffectChoice; 8] = [
     EffectChoice(LightingEffect::Static),
     EffectChoice(LightingEffect::Wave),
     EffectChoice(LightingEffect::Spectrum),
     EffectChoice(LightingEffect::Breath),
     EffectChoice(LightingEffect::Reactive),
     EffectChoice(LightingEffect::Starlight),
+    EffectChoice(LightingEffect::Custom),
     EffectChoice(LightingEffect::None),
 ];
 
@@ -2047,6 +2515,227 @@ mod tests {
     }
 
     #[test]
+    fn custom_effect_starts_from_the_current_colour_on_every_key() {
+        let mut app = App {
+            model: Some(DeviceModel::V2Pro),
+            ..App::default()
+        };
+        app.lighting.color = Some([10, 20, 30]);
+        let _ = app.update(Message::LightingEffect(EffectChoice(
+            LightingEffect::Custom,
+        )));
+        assert_eq!(app.lighting.frame, Some(solid_frame([10, 20, 30])));
+        assert!(app.lighting_saved);
+    }
+
+    #[test]
+    fn colour_controls_edit_only_the_picked_row_of_a_frame() {
+        let mut app = App::default();
+        app.lighting.effect = LightingEffect::Custom;
+        app.lighting.frame = Some(solid_frame([0, 0, 0]));
+        let _ = app.update(Message::LightingCell(1, 3));
+        let _ = app.update(Message::LightingPreset([255, 0, 0]));
+        let _ = app.update(Message::LightingColor(2, 99));
+        let frame = app.lighting.frame.clone().unwrap();
+        assert!(frame[1].iter().all(|c| *c == [255, 0, 99]));
+        assert!(frame[0].iter().all(|c| *c == [0, 0, 0]));
+        assert_eq!(app.edited_color(), [255, 0, 99]);
+        assert_eq!(app.lighting.color, None, "the plain colour stays put");
+    }
+
+    #[test]
+    fn a_light_preset_switches_to_custom_with_its_frame() {
+        let mut app = App::default();
+        let _ = app.update(Message::LightFramePreset("wow-paladin"));
+        assert_eq!(app.lighting.effect, LightingEffect::Custom);
+        let paladin = preset_by_id("wow-paladin").unwrap();
+        assert_eq!(app.lighting.frame, Some(paladin.frame()));
+        let _ = app.update(Message::LightFramePreset("no-such-preset"));
+        assert_eq!(app.lighting.frame, Some(paladin.frame()));
+    }
+
+    #[test]
+    fn saving_a_preset_names_the_current_frame_and_lists_it_under_mine() {
+        let mut app = App::default();
+        let _ = app.update(Message::StartSavePreset);
+        assert_eq!(app.save_preset_name, None, "only a custom frame saves");
+
+        let _ = app.update(Message::LightFramePreset("ocean"));
+        let ocean = app.lighting.frame.clone().unwrap();
+        let _ = app.update(Message::StartSavePreset);
+        assert_eq!(app.preset_shelf, PresetShelf::Saved);
+        assert_eq!(app.save_preset_name.as_deref(), Some(""));
+        let _ = app.update(Message::SubmitSavePreset);
+        assert_eq!(
+            app.save_preset_name.as_deref(),
+            Some(""),
+            "blank stays open"
+        );
+        let _ = app.update(Message::SavePresetNameChanged("  Calm  ".into()));
+        let _ = app.update(Message::SubmitSavePreset);
+        assert_eq!(app.save_preset_name, None);
+        assert_eq!(
+            app.saved_presets,
+            vec![SavedPreset {
+                name: "Calm".into(),
+                frame: ocean,
+                animation: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_saved_preset_applies_and_deletes_by_its_place() {
+        let mut app = App {
+            saved_presets: vec![SavedPreset {
+                name: "Mine".into(),
+                frame: solid_frame([4, 5, 6]),
+                animation: None,
+            }],
+            ..App::default()
+        };
+        let _ = app.update(Message::LightSavedPreset(0));
+        assert_eq!(app.lighting.effect, LightingEffect::Custom);
+        assert_eq!(app.lighting.frame, Some(solid_frame([4, 5, 6])));
+        assert!(app.lighting_saved);
+        let _ = app.update(Message::DeleteSavedPreset(3));
+        assert_eq!(app.saved_presets.len(), 1, "no such preset, nothing gone");
+        let _ = app.update(Message::DeleteSavedPreset(0));
+        assert!(app.saved_presets.is_empty());
+    }
+
+    #[test]
+    fn column_and_key_modes_paint_only_their_keys() {
+        let mut app = App::default();
+        app.lighting.effect = LightingEffect::Custom;
+        app.lighting.frame = Some(solid_frame([0, 0, 0]));
+        let _ = app.update(Message::PaintModePick(PaintMode::Column));
+        let _ = app.update(Message::LightingCell(0, 5));
+        let _ = app.update(Message::LightingPreset([1, 2, 3]));
+        let frame = app.lighting.frame.clone().unwrap();
+        assert_eq!(frame[0][5], [1, 2, 3]);
+        assert_eq!(frame[2][5], [1, 2, 3]);
+        assert_eq!(frame[3][4], [0, 0, 0]);
+        assert_eq!(app.painted_cells(), vec![(0, 5), (1, 5), (2, 5)]);
+
+        let _ = app.update(Message::PaintModePick(PaintMode::Key));
+        let _ = app.update(Message::LightingCell(4, 3));
+        let _ = app.update(Message::LightingPreset([9, 9, 9]));
+        let frame = app.lighting.frame.clone().unwrap();
+        assert_eq!(frame[4][3], [9, 9, 9]);
+        assert_eq!(frame[4][2], [0, 0, 0]);
+        assert_eq!(app.edited_color(), [9, 9, 9]);
+        assert_eq!(app.painted_cells(), vec![(4, 3)]);
+    }
+
+    #[test]
+    fn a_picked_cell_past_a_short_row_lands_on_its_last_key() {
+        let mut app = App::default();
+        app.lighting.effect = LightingEffect::Custom;
+        app.lighting.frame = Some(solid_frame([0, 0, 0]));
+        let _ = app.update(Message::LightingCell(4, 5));
+        assert_eq!(app.lighting_cell, (4, 3));
+    }
+
+    #[test]
+    fn hex_codes_parse_in_every_usual_form() {
+        assert_eq!(parse_hex("#FF7C0A"), Some([0xff, 0x7c, 0x0a]));
+        assert_eq!(parse_hex(" ff7c0a "), Some([0xff, 0x7c, 0x0a]));
+        assert_eq!(parse_hex("#f80"), Some([0xff, 0x88, 0x00]));
+        assert_eq!(parse_hex("#FF7C0"), None);
+        assert_eq!(parse_hex("#GG0000"), None);
+        assert_eq!(parse_hex(""), None);
+        assert_eq!(hex_code([0xff, 0x7c, 0x0a]), "#FF7C0A");
+    }
+
+    #[test]
+    fn typing_a_whole_hex_code_colours_the_picked_row() {
+        let mut app = App::default();
+        let _ = app.update(Message::LightFramePreset("ocean"));
+        let _ = app.update(Message::LightingCell(0, 0));
+        let _ = app.update(Message::HexDraftChanged("#12".into()));
+        assert_ne!(app.edited_color(), [0x12, 0x00, 0x00], "half a code waits");
+        let _ = app.update(Message::HexDraftChanged("#123456".into()));
+        assert_eq!(app.edited_color(), [0x12, 0x34, 0x56]);
+        let _ = app.update(Message::SubmitHex);
+        assert_eq!(app.hex_draft, None);
+        let frame = app.lighting.frame.clone().unwrap();
+        assert!(frame[0].iter().all(|c| *c == [0x12, 0x34, 0x56]));
+    }
+
+    #[test]
+    fn copying_remembers_the_code_for_the_button() {
+        let mut app = App::default();
+        app.lighting.color = Some([1, 2, 3]);
+        let _ = app.update(Message::CopyHex);
+        assert_eq!(app.copied_hex.as_deref(), Some("#010203"));
+    }
+
+    #[test]
+    fn picking_an_animation_keeps_its_speed_and_presets_keep_the_animation() {
+        let mut app = App::default();
+        let _ = app.update(Message::LightFramePreset("wow-druid"));
+        let _ = app.update(Message::LightingAnimation(Some(AnimationKind::Breathe)));
+        let _ = app.update(Message::LightingSpeed(99));
+        assert_eq!(
+            app.lighting.animation,
+            Some(Animation {
+                kind: AnimationKind::Breathe,
+                speed: SPEED_MAX
+            })
+        );
+        let _ = app.update(Message::LightingAnimation(Some(AnimationKind::Wave)));
+        assert_eq!(app.lighting.animation.unwrap().speed, SPEED_MAX);
+        let _ = app.update(Message::LightFramePreset("wow-mage"));
+        assert_eq!(
+            app.lighting.animation.map(|a| a.kind),
+            Some(AnimationKind::Wave)
+        );
+        let _ = app.update(Message::LightingAnimation(None));
+        assert_eq!(app.lighting.animation, None);
+    }
+
+    #[test]
+    fn the_preview_ticks_only_for_an_animated_frame_on_the_lighting_tab() {
+        let mut app = App {
+            tab: Tab::Lighting,
+            ..App::default()
+        };
+        let _ = app.update(Message::LightFramePreset("ocean"));
+        assert!(!app.previews_animation());
+        let _ = app.update(Message::LightingAnimation(Some(AnimationKind::Rain)));
+        assert!(app.previews_animation());
+        let _ = app.update(Message::AnimatePreview(false));
+        assert!(!app.previews_animation(), "turned off by the user");
+        let _ = app.update(Message::AnimatePreview(true));
+        let _ = app.update(Message::WindowFocus(false));
+        assert!(!app.previews_animation(), "paused while a game has focus");
+        let _ = app.update(Message::WindowFocus(true));
+        assert!(app.previews_animation());
+        app.tab = Tab::Keys;
+        assert!(!app.previews_animation());
+    }
+
+    #[test]
+    fn custom_is_offered_on_the_v2_pro_or_when_already_in_use() {
+        let has_custom = |app: &App| {
+            app.offered_effects()
+                .iter()
+                .any(|c| c.0 == LightingEffect::Custom)
+        };
+        let mut app = App {
+            model: Some(DeviceModel::V2),
+            ..App::default()
+        };
+        assert!(!has_custom(&app));
+        app.model = Some(DeviceModel::V2Pro);
+        assert!(has_custom(&app));
+        app.model = Some(DeviceModel::V2);
+        app.lighting.effect = LightingEffect::Custom;
+        assert!(has_custom(&app));
+    }
+
+    #[test]
     fn lighting_preset_sets_all_three_channels_in_one_write() {
         let (tx, mut rx) = mpsc::unbounded();
         let mut app = app_with_profiles();
@@ -2329,7 +3018,7 @@ mod tests {
         });
         assert_eq!(app.profiles.len(), 2);
         for row in &app.profiles {
-            let expected = read_profile(&row.id).and_then(|profile| profile.lighting.color);
+            let expected = read_profile(&row.id).and_then(|profile| profile.lighting.main_color());
             assert_eq!(row.color, expected, "row {} cached a stale colour", row.id);
         }
     }
@@ -2409,6 +3098,51 @@ mod tests {
             error: None,
         });
         assert_eq!(app.stick_rotation_deg, -90);
+    }
+
+    #[test]
+    fn the_hypershift_layer_is_edited_on_its_own_and_only_on_the_v2_pro() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut app = app_with_profiles();
+        app.ipc_tx = Some(tx);
+        app.layer = Layer::Hypershift;
+        app.model = Some(DeviceModel::V2);
+        assert_eq!(app.shown_layer(), Layer::Base, "only the V2 Pro has it");
+
+        app.model = Some(DeviceModel::V2Pro);
+        app.selected_key = Some(KeyId::Kp01);
+        let _ = app.update(Message::NextProfilePick);
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.method, Method::SetBinding);
+        assert_eq!(outgoing.params["layer"], "hypershift");
+        assert_eq!(
+            app.hypershift_bindings.get(&KeyId::Kp01),
+            Some(&Action::NextProfile)
+        );
+        assert!(!app.bindings.contains_key(&KeyId::Kp01), "normal untouched");
+
+        let _ = app.update(Message::ClearBinding);
+        let outgoing = rx.try_recv().unwrap();
+        assert_eq!(outgoing.method, Method::ClearBinding);
+        assert_eq!(outgoing.params["layer"], "hypershift");
+        assert!(app.hypershift_bindings.is_empty());
+
+        // A recording lands in the layer it was started for.
+        app.layer = Layer::Base;
+        let _ = app.handle_event(
+            EventMethod::Recorded,
+            json!({
+                "key_id": "kp02",
+                "layer": "hypershift",
+                "action": { "type": "next_profile" },
+            }),
+        );
+        assert!(app.hypershift_bindings.contains_key(&KeyId::Kp02));
+        assert!(!app.bindings.contains_key(&KeyId::Kp02));
+
+        app.selected_key = Some(KeyId::Hypershift);
+        let _ = app.update(Message::SelectLayer(Layer::Hypershift));
+        assert_eq!(app.selected_key, None, "Hypershift has no layer binding");
     }
 
     #[test]

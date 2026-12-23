@@ -43,6 +43,42 @@ pub const LABEL_MOUSE: &str = "Mouse";
 pub const LABEL_EFFECT: &str = "Effect";
 pub const LABEL_BRIGHTNESS: &str = "Brightness";
 pub const LABEL_COLOR: &str = "Colour";
+pub const LABEL_PRESETS: &str = "Presets";
+pub const LABEL_ANIMATION: &str = "Animation";
+pub const LABEL_SPEED: &str = "Speed";
+pub const ANIMATION_NONE: &str = "still";
+pub const ANIMATE_PREVIEW_LABEL: &str = "Animate the picture here";
+pub const ANIMATION_PRESS_HINT: &str = "Reacts to the keys you press on the pad.";
+pub const HEX_PLACEHOLDER: &str = "Hex, e.g. #FF7C0A";
+pub const COPIED_PREFIX: &str = "Copied ";
+pub const COPY_HINT_SUFFIX: &str = "  Copy";
+pub const LABEL_ROW_COLOR_PREFIX: &str = "Colour of row ";
+pub const LABEL_COLUMN_COLOR_PREFIX: &str = "Colour of column ";
+pub const LABEL_KEY_COLOR_PREFIX: &str = "Colour of key ";
+pub const LABEL_PAINT: &str = "Paint";
+pub const PAINT_MODE_ROW: &str = "Row";
+pub const PAINT_MODE_COLUMN: &str = "Column";
+pub const PAINT_MODE_KEY: &str = "Key";
+pub const PAD_HINT_PICK_ROW: &str = "Click a key to give it its own colour.";
+pub const PAD_HINT_CUSTOM: &str = "Click a key to pick it.";
+pub const PRESETS_NEED_V2_PRO: &str =
+    "Presets colour each key on its own, which needs a Tartarus V2 Pro.";
+pub const PRESET_GROUP_WOW: &str = "WoW";
+pub const PRESET_GROUP_GAMES: &str = "Games";
+pub const PRESET_GROUP_AESTHETIC: &str = "Aesthetic";
+pub const PRESET_GROUP_FUNCTIONAL: &str = "Functional";
+pub const PRESET_SHELF_SAVED: &str = "Mine";
+pub const PRESET_CAPTION_SAVED: &str = "Colours you saved, for every profile.";
+pub const PRESETS_SAVED_EMPTY: &str =
+    "Nothing saved yet. Colour the pad, then save it here to use it again.";
+pub const BUTTON_SAVE_PRESET: &str = "+ Save these colours";
+pub const SAVE_PRESET_PLACEHOLDER: &str = "Name these colours";
+pub const BUTTON_CANCEL_SAVE_PRESET: &str = "\u{00d7}";
+pub const BUTTON_DELETE_PRESET: &str = "\u{00d7}";
+pub const PRESET_CAPTION_WOW: &str = "Every class, a different colour on each row.";
+pub const PRESET_CAPTION_GAMES: &str = "A look for each game the app ships with.";
+pub const PRESET_CAPTION_AESTHETIC: &str = "Gradients, just for the look.";
+pub const PRESET_CAPTION_FUNCTIONAL: &str = "Light keys by what the layouts put on them.";
 pub const LABEL_SENDS: &str = "Sends";
 pub const LABEL_MACRO: &str = "Macro";
 pub const BUTTON_RECORD_KEY: &str = "Record a key";
@@ -82,6 +118,16 @@ pub const STICK_MODE_KEYS4: &str = "Keys, 4 directions";
 pub const STICK_MODE_ANALOG_LEFT: &str = "Analog: left stick";
 pub const STICK_MODE_ANALOG_RIGHT: &str = "Analog: right stick";
 pub const STICK_ANALOG_HINT: &str = "Games see a controller stick. Bound directions are ignored.";
+/// The V2 Pro's Hypershift key, as its cap reads on the keypad.
+pub const HYPERSHIFT_GLYPH: &str = "Hyper";
+pub const LAYER_BASE: &str = "Normal";
+pub const LAYER_HYPERSHIFT: &str = "Hypershift";
+pub const HYPERSHIFT_LAYER_HINT: &str =
+    "What keys send while Hypershift is held. A key left empty sends its normal binding.";
+pub const HYPERSHIFT_KEY_HINT: &str =
+    "Unbound, hold it to use the Hypershift layer. Bind it to use it as a normal key.";
+pub const HYPERSHIFT_KEY_BOUND_HINT: &str =
+    "Bound, it is a normal key and the Hypershift layer is off. Clear it to use the layer.";
 pub const HELD_SHIFT: &str = "Shift";
 pub const HELD_CTRL: &str = "Ctrl";
 pub const HELD_ALT: &str = "Alt";

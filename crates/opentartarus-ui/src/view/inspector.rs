@@ -3,16 +3,16 @@ use crate::keys::COMBO_INPUT_ID;
 use crate::theme;
 use crate::view::widgets::{
     chip, danger_text_button, menu_style, pick_list_style, quiet_button, record_button,
-    section_label, surface_container, toggle_chip,
+    section_label, surface_container, switch_track, toggle_chip,
 };
 use iced::widget::{
     button, column, container, pick_list, row, scrollable, slider, text, text_input, Space,
 };
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
+use iced::{Alignment, Background, Border, Element, Length, Theme};
 use opentartarus_core::constants::{STICK_ROTATION_MAX_DEG, STICK_ROTATION_STEP_DEG};
 use opentartarus_core::labels::{bind_label, key_display_name_for, key_position_text_for};
 use opentartarus_core::types::{
-    Action, KeyToken, Modifier, MouseButton, MouseTarget, ScrollDir, StickMode,
+    Action, KeyId, KeyToken, Layer, Modifier, MouseButton, MouseTarget, ScrollDir, StickMode,
 };
 
 pub const MOUSE_TARGETS: [(&str, MouseTarget); 7] = [
@@ -251,24 +251,7 @@ fn readout<'a>(action: Option<&Action>, profiles: &[ProfileRow]) -> Element<'a, 
 }
 
 fn switch<'a>(state: HoldRepeat) -> Element<'a, Message> {
-    let fill = if state.on {
-        theme::COLOR_ACCENT
-    } else {
-        theme::COLOR_RAISED
-    };
-    let track = container(Space::new(
-        Length::Fixed(theme::SWITCH_WIDTH),
-        Length::Fixed(theme::SWITCH_HEIGHT),
-    ))
-    .style(move |_theme: &Theme| container::Style {
-        background: Some(Background::Color(fill)),
-        border: Border {
-            color: Color::TRANSPARENT,
-            width: theme::BORDER_NONE,
-            radius: theme::RADIUS_PILL.into(),
-        },
-        ..container::Style::default()
-    });
+    let track = switch_track(state.on);
 
     let label_color = if state.enabled {
         theme::COLOR_TEXT
@@ -454,8 +437,21 @@ fn stick_controls(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+/// What the inspector says about Hypershift for the selected key, if
+/// anything: how the Hypershift key behaves, or that an edit lands in the
+/// Hypershift layer.
+pub fn layer_note(layer: Layer, key_id: KeyId, action: Option<&Action>) -> Option<&'static str> {
+    match (layer, key_id, action) {
+        (Layer::Hypershift, _, _) => Some(theme::HYPERSHIFT_LAYER_HINT),
+        (Layer::Base, KeyId::Hypershift, None) => Some(theme::HYPERSHIFT_KEY_HINT),
+        (Layer::Base, KeyId::Hypershift, Some(_)) => Some(theme::HYPERSHIFT_KEY_BOUND_HINT),
+        _ => None,
+    }
+}
+
 pub fn inspector(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = match app.selected_key {
+        _ if app.tab == crate::app::Tab::Lighting => crate::view::lighting_tab::presets_panel(app),
         None => empty_state(app),
         Some(key_id) => {
             let action = app.selected_action();
@@ -498,6 +494,13 @@ pub fn inspector(app: &App) -> Element<'_, Message> {
             ]
             .spacing(theme::SPACE_MD);
 
+            if let Some(note) = layer_note(app.shown_layer(), key_id, action.as_ref()) {
+                panel = panel.push(
+                    text(note)
+                        .size(theme::TEXT_SMALL)
+                        .color(theme::COLOR_TEXT_DIM),
+                );
+            }
             if app.shows_stick_settings() {
                 panel = panel.push(stick_controls(app));
             }

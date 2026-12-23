@@ -128,6 +128,9 @@ const KEY_VOLUMEUP: u16 = 115;
 const KEY_PAUSE: u16 = 119;
 const KEY_LEFTMETA: u16 = 125;
 const KEY_RIGHTMETA: u16 = 126;
+/// What the daemon reports the V2 Pro's Hypershift button as. The pad sends
+/// it only on its Razer HID interface, never as an input event.
+pub const KEY_FN: u16 = 464;
 /// The gamepad's left-stick click. The V2 Pro's thumbstick click sends it.
 pub const BTN_THUMBL: u16 = 317;
 pub const BTN_THUMBR: u16 = 318;
@@ -140,7 +143,7 @@ pub const BTN_EXTRA: u16 = 276;
 
 const WHEEL_UP: i32 = 1;
 const WHEEL_DOWN: i32 = -1;
-const KEY_PRESS_QUALIFIER: i32 = 1;
+pub const KEY_PRESS_QUALIFIER: i32 = 1;
 
 /// What the Tartarus V2 Pro sends on its own, with no software running:
 /// the left of a keyboard. Each key is given the `KeyId` of the V2 key that
@@ -177,6 +180,7 @@ const V2_PRO_KEYS: &[(KeyId, u16, u16)] = &[
     (KeyId::StickClick, EV_KEY, BTN_THUMBL),
     // The click of the stick when Synapse set it to act as the right stick.
     (KeyId::StickClick, EV_KEY, BTN_THUMBR),
+    (KeyId::Hypershift, EV_KEY, KEY_FN),
 ];
 
 /// What the Tartarus V2 and the Tartarus Pro send on their own, with no

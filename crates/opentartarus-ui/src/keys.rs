@@ -84,6 +84,21 @@ pub fn is_new_profile_id(id: Option<&Id>) -> bool {
     id == Some(&new_profile_widget_id())
 }
 
+/// The name box for saving a lighting preset. Like the new-profile box,
+/// typing in it must never reach the combo capture.
+pub const SAVE_PRESET_INPUT_ID: &str = "save-preset-name";
+
+pub fn is_save_preset_id(id: Option<&Id>) -> bool {
+    id == Some(&Id::new(SAVE_PRESET_INPUT_ID))
+}
+
+/// The hex colour box on the lighting tab. Typing there is never a binding.
+pub const HEX_INPUT_ID: &str = "hex-colour";
+
+pub fn is_hex_input_id(id: Option<&Id>) -> bool {
+    id == Some(&Id::new(HEX_INPUT_ID))
+}
+
 pub const RENAME_PROFILE_INPUT_ID: &str = "rename-profile-name";
 
 pub fn rename_profile_widget_id() -> Id {
